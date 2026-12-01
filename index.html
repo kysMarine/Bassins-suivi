@@ -682,6 +682,27 @@
     white-space:nowrap;
   }
   .settings-link:hover{ border-color: var(--tide); color: var(--tide); }
+  .settings-link.freeze-on{
+    border-color:#5FBF7A;
+    color:#5FBF7A;
+    background: rgba(95,191,122,0.12);
+  }
+
+  /* ---------- Mode figé (repérage des cages à sortir) ---------- */
+  .frozen .drag-handle, .frozen .del-cross, .frozen .block-btn, .frozen .unblock-btn,
+  .frozen .row-insert, .frozen .cell-remove-btn, .frozen .row-remove-btn, .frozen .add-row-btn{
+    visibility:hidden !important;
+    pointer-events:none !important;
+  }
+  .frozen .cell.empty, .frozen .cell.blocked{ cursor:default; }
+  .frozen .cell.empty .plus{ visibility:hidden; }
+  .frozen .cell.empty:hover{ border-color: inherit; }
+  .frozen .rect-hint{ visibility:hidden; }
+  .cell.picked, .rect-cage.picked{
+    border-color:#5FBF7A !important;
+    box-shadow: 0 0 0 3px #5FBF7A, 0 0 16px rgba(95,191,122,0.5);
+    z-index:5;
+  }
   .panel.small{ max-width:340px; }
   .hint{
     font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -986,6 +1007,7 @@
     <h1>Plan des cages</h1>
   </div>
   <div class="header-settings">
+    <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
     <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac par défaut</button>
     <button class="settings-link" id="clearRectBtn" type="button" style="display:none;">🗑 Tout effacer</button>
     <div class="stat">
@@ -1364,11 +1386,40 @@ function isRowEmptyOrSpacer(row){
   return row.every(c => c === null || (c && c.spacer));
 }
 
+/* ---------- Mode figé : bassin verrouillé + repérage vert des cages à sortir (local à cet appareil) ---------- */
+const frozenBasins = {};   // id -> true/false
+const pickedCages = {};    // id -> Set de clés ("r,c" en grille, index en plage)
+function isFrozen(id){ return !!frozenBasins[id]; }
+function isPicked(id, key){ return !!(pickedCages[id] && pickedCages[id].has(String(key))); }
+function togglePicked(id, key){
+  if(!pickedCages[id]) pickedCages[id] = new Set();
+  key = String(key);
+  if(pickedCages[id].has(key)) pickedCages[id].delete(key); else pickedCages[id].add(key);
+}
+function updateFreezeBtn(){
+  const btn = document.getElementById('freezeBtn');
+  if(!btn) return;
+  const available = activeTab !== 'historique' && (basins[activeTab] || activeTab === 'rect') && document.getElementById('tabBtnHistory') && !document.getElementById('tabBtnHistory').classList.contains('active');
+  btn.style.display = available ? 'inline-block' : 'none';
+  const on = isFrozen(activeTab);
+  btn.classList.toggle('freeze-on', on);
+  btn.textContent = on ? '🔓 Dégeler ce bassin' : '🔒 Figer ce bassin';
+}
+function toggleFreeze(){
+  const id = activeTab;
+  frozenBasins[id] = !frozenBasins[id];
+  if(!frozenBasins[id]) pickedCages[id] = new Set(); // on dégèle : tout redevient comme avant
+  if(id === 'rect') renderRect(); else if(basins[id]) renderGrid(id);
+  updateFreezeBtn();
+}
+document.getElementById('freezeBtn').addEventListener('click', toggleFreeze);
+
 function renderGrid(basinId){
   const basin = basins[basinId];
   const state = basin.state;
   const gridEl = basin.gridEl;
   gridEl.innerHTML = '';
+  gridEl.classList.toggle('frozen', isFrozen(basinId));
   let occupied = 0;
   let totalSlots = 0;
 
@@ -1402,6 +1453,7 @@ function renderGrid(basinId){
         } else if(cage){
           occupied++;
           cell.className = 'cell';
+          if(isFrozen(basinId) && isPicked(basinId, `${rIdx},${cIdx}`)) cell.classList.add('picked');
           cell.innerHTML = cageCardHTML(cage);
           if(cage.shape === 'anneau') cell.classList.add('shape-anneau');
           if(cage.shape === 'grande'){ cell.classList.add('shape-grande'); cell.style.flexGrow = '2'; }
@@ -1446,6 +1498,7 @@ function renderGrid(basinId){
 }
 
 function renderRect(){
+  rectEl.classList.toggle('frozen', isFrozen('rect'));
   rectEl.querySelectorAll('.rect-cage').forEach(el => el.remove());
   const visibleCount = stateRect.filter(c => (c.page || 0) === rectPage).length;
   rectHintEl.style.display = visibleCount === 0 ? 'flex' : 'none';
@@ -1457,6 +1510,7 @@ function renderRect(){
     if(cage.shape === 'anneau') card.classList.add('shape-anneau');
     if(cage.shape === 'grande') card.classList.add('shape-grande');
     card.dataset.index = i;
+    if(isFrozen('rect') && isPicked('rect', i)) card.classList.add('picked');
     card.style.left = cage.x + '%';
     card.style.top = cage.y + '%';
     card.innerHTML = cageCardHTML(cage);
@@ -1724,6 +1778,12 @@ function attachGridPointerHandlers(basinId){
     cell.addEventListener('click', () => {
       if(suppressNextClick){ suppressNextClick = false; return; }
       if(cell.classList.contains('blocked') || cell.classList.contains('spacer')) return;
+      if(isFrozen(basinId)){
+        if(cell.classList.contains('empty')) return;
+        togglePicked(basinId, `${cell.dataset.row},${cell.dataset.col}`);
+        cell.classList.toggle('picked', isPicked(basinId, `${cell.dataset.row},${cell.dataset.col}`));
+        return;
+      }
       openPanel({ type:'grid', basinId, row: parseInt(cell.dataset.row, 10), col: parseInt(cell.dataset.col, 10) });
     });
   });
@@ -1909,6 +1969,12 @@ function attachRectPointerHandlers(){
   document.querySelectorAll('.rect-cage').forEach(card => {
     card.addEventListener('click', () => {
       if(suppressNextClick){ suppressNextClick = false; return; }
+      if(isFrozen('rect')){
+        const idx = parseInt(card.dataset.index, 10);
+        togglePicked('rect', idx);
+        card.classList.toggle('picked', isPicked('rect', idx));
+        return;
+      }
       openPanel({ type:'rect', index: parseInt(card.dataset.index, 10) });
     });
     const handle = card.querySelector('.drag-handle');
@@ -1928,6 +1994,7 @@ function attachRectPointerHandlers(){
 
 rectEl.addEventListener('click', (e) => {
   if(e.target !== rectEl) return;
+  if(isFrozen('rect')) return;
   if(suppressNextClick){ suppressNextClick = false; return; }
   const bounds = rectEl.getBoundingClientRect();
   let x = ((e.clientX - bounds.left) / bounds.width) * 100;
@@ -1994,6 +2061,7 @@ const GRID_TAB_IDS = ['b4', 'b3', 'b2', 'b1', 'pre'];
 
 function switchSubTab(basinId){
   activeTab = basinId;
+  setTimeout(updateFreezeBtn, 0);
   lastGridSubTab = basinId;
   GRID_TAB_IDS.forEach(id => {
     const suffix = id.toUpperCase();
@@ -2016,6 +2084,7 @@ function switchTab(tab){
   document.getElementById('tabHistory').classList.toggle('active', tab==='historique');
   document.getElementById('clearRectBtn').style.display = tab === 'rect' ? 'inline-block' : 'none';
   document.getElementById('summaryWrap').style.display = tab === 'historique' ? 'none' : 'block';
+  setTimeout(updateFreezeBtn, 0);
 
   if(tab === 'froid'){
     switchSubTab(lastGridSubTab);
