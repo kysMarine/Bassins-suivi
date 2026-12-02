@@ -900,6 +900,60 @@
   }
   .summary-grand .grand-label{ color: var(--tide); text-transform:uppercase; letter-spacing:.08em; font-size:11.5px; }
   .summary-grand .grand-val{ color: var(--foam); font-weight:700; }
+  .total-wrap{
+    max-width:1140px;
+    margin: 28px auto 50px;
+    padding: 0 6vw;
+  }
+  .summary-table tr.has-detail td{ border-bottom:none; padding-bottom:3px; }
+  .summary-table tr.ref-detail td{
+    padding: 0 14px 9px;
+    font-size:11px;
+    color: rgba(241,236,221,0.55);
+    line-height:1.55;
+  }
+  .summary-table tr.ref-detail .bd-name{ color: var(--tide); }
+  .summary-table tr.ref-detail .bd-cages{ color: var(--shell); }
+  .total-section-title{
+    font-family:Georgia, 'Times New Roman', serif;
+    font-weight:600;
+    font-size:18px;
+    margin: 30px 0 12px;
+  }
+  .total-scroll{ overflow-x:auto; border:1px solid rgba(241,236,221,0.16); border-radius:3px; background: rgba(241,236,221,0.02); }
+  .total-table{ width:100%; border-collapse:collapse; min-width:520px; }
+  .total-table th{
+    text-align:right;
+    padding:10px 14px;
+    font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size:11px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color: var(--shell);
+    border-bottom:1px solid rgba(241,236,221,0.16);
+    font-weight:500;
+  }
+  .total-table th:first-child, .total-table td:first-child{ text-align:left; }
+  .total-table th.col-recent{ color:#E8604A; }
+  .total-table th.col-aged{ color:#5FBF7A; }
+  .total-table td{
+    padding:10px 14px;
+    text-align:right;
+    font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size:13px;
+    border-bottom:1px solid rgba(241,236,221,0.08);
+    white-space:nowrap;
+  }
+  .total-table td.c-recent{ color:#E8604A; }
+  .total-table td.c-aged{ color:#5FBF7A; }
+  .total-table td:first-child{ color: var(--tide); font-weight:600; }
+  .total-table tr.total-row td{
+    border-top:1px solid rgba(241,236,221,0.22);
+    border-bottom:none;
+    background: rgba(241,236,221,0.04);
+    font-weight:700;
+  }
+  .total-table tr.total-row td:first-child{ color: var(--foam); text-transform:uppercase; letter-spacing:.06em; font-size:11.5px; }
   .summary-empty{
     padding:16px 14px;
     font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -1020,6 +1074,7 @@
 <div class="tabs">
   <button class="tab-btn active" id="tabBtnFroid" type="button">Bassin Froid</button>
   <button class="tab-btn" id="tabBtnRect" type="button">Bassin Plage</button>
+  <button class="tab-btn" id="tabBtnTotal" type="button">Total Froid</button>
   <button class="tab-btn" id="tabBtnHistory" type="button">Historique</button>
 </div>
 
@@ -1096,6 +1151,10 @@
     <div class="wave bottom"></div>
     <div class="rect-page-label" id="rectPageLabel">Vue 1 / 2</div>
   </div>
+</div>
+
+<div class="tab-panel" id="tabTotal">
+  <div class="total-wrap" id="totalWrap"></div>
 </div>
 
 <div class="tab-panel" id="tabHistory">
@@ -1707,7 +1766,103 @@ function fmtTotals(data){
   return parts.join(' · ') || '—';
 }
 
+const TOTAL_BASIN_IDS = ['b4', 'b3', 'b2', 'b1']; // Préparation volontairement exclue
+
+function renderTotal(){
+  const wrap = document.getElementById('totalWrap');
+  if(!wrap) return;
+
+  const buckets = { recent:{}, aged:{} };  // key "nom||unité" -> { total, byBasin:{ id:{ amount, cages:[] } } }
+  const perBasin = {};                     // id -> { count, recent:{key:qty}, aged:{key:qty}, all:{key:qty} }
+  let undated = 0, totalCages = 0;
+
+  TOTAL_BASIN_IDS.forEach(id => {
+    const pb = perBasin[id] = { count:0, recent:{}, aged:{}, all:{} };
+    basins[id].state.flat().forEach(cage => {
+      if(!cage || cage.blocked || cage.spacer) return;
+      pb.count++; totalCages++;
+      if(!cage.date){ undated++; return; }
+      const bucketName = dateAgeClass(cage.date) === 'recent' ? 'recent' : 'aged';
+      (cage.refs || []).forEach(r => {
+        if(!r.name) return;
+        const key = r.name + '||' + r.unit;
+        const qty = refTotal(r);
+        const b = buckets[bucketName];
+        if(!b[key]) b[key] = { total:0, byBasin:{} };
+        b[key].total += qty;
+        if(!b[key].byBasin[id]) b[key].byBasin[id] = { amount:0, cages:[] };
+        b[key].byBasin[id].amount += qty;
+        if(!b[key].byBasin[id].cages.includes(cage.id)) b[key].byBasin[id].cages.push(cage.id);
+        pb[bucketName][key] = (pb[bucketName][key] || 0) + qty;
+        pb.all[key] = (pb.all[key] || 0) + qty;
+      });
+    });
+  });
+
+  const blockHtml = (cls, title, data) => {
+    const keys = Object.keys(data).sort((a, b) => a.localeCompare(b));
+    const flat = {}; keys.forEach(k => { flat[k] = data[k].total; });
+    const body = keys.length === 0
+      ? `<div class="summary-empty">Aucune cage dans cette catégorie</div>`
+      : `<table class="summary-table"><tbody>
+          ${keys.map(k => {
+            const [name, unit] = k.split('||');
+            const detail = TOTAL_BASIN_IDS.filter(id => data[k].byBasin[id]).map(id => {
+              const d = data[k].byBasin[id];
+              return `<span class="bd-name">${escapeHtml(BASIN_LABELS[id])}</span> ${fmtQty(d.amount, unit)} <span class="bd-cages">(${d.cages.map(escapeHtml).join(', ')})</span>`;
+            }).join('<br>');
+            return `<tr class="has-detail"><td class="ref-cell">${escapeHtml(name)}</td><td class="qty-cell">${fmtQty(data[k].total, unit)}</td></tr>
+                    <tr class="ref-detail"><td colspan="2">${detail}</td></tr>`;
+          }).join('')}
+          <tr class="total-row"><td class="ref-cell">Total</td><td class="qty-cell">${fmtTotals(flat)}</td></tr>
+        </tbody></table>`;
+    return `<div class="summary-block ${cls}"><h3><span class="dot"></span>${title}</h3>${body}</div>`;
+  };
+
+  const allRecent = {}, allAged = {}, allBoth = {};
+  Object.keys(buckets.recent).forEach(k => { allRecent[k] = buckets.recent[k].total; allBoth[k] = (allBoth[k]||0) + buckets.recent[k].total; });
+  Object.keys(buckets.aged).forEach(k => { allAged[k] = buckets.aged[k].total; allBoth[k] = (allBoth[k]||0) + buckets.aged[k].total; });
+
+  const basinRows = TOTAL_BASIN_IDS.map(id => {
+    const pb = perBasin[id];
+    return `<tr>
+      <td>${escapeHtml(BASIN_LABELS[id])}</td>
+      <td>${pb.count}</td>
+      <td class="c-recent">${fmtTotals(pb.recent)}</td>
+      <td class="c-aged">${fmtTotals(pb.aged)}</td>
+      <td>${fmtTotals(pb.all)}</td>
+    </tr>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <h2 class="summary-title">Total Froid — Bassins 1 à 4</h2>
+    <p class="summary-subtitle">Cumul des 4 bassins, référence par référence, avec le détail par bassin et les cages concernées</p>
+    <div class="summary-grid">
+      ${blockHtml('recent', 'Déposées il y a -48h', buckets.recent)}
+      ${blockHtml('aged', 'Déposées il y a +48h', buckets.aged)}
+    </div>
+    <div class="summary-grand">
+      <span class="grand-label">Total général (-48h + +48h)</span>
+      <span class="grand-val">${Object.keys(allBoth).length ? fmtTotals(allBoth) : '—'}</span>
+    </div>
+    ${undated ? `<p class="summary-subtitle" style="margin-top:12px;">${undated} cage(s) sans date non comptée(s)</p>` : ''}
+    <h3 class="total-section-title">Détail par bassin</h3>
+    <div class="total-scroll"><table class="total-table">
+      <thead><tr><th>Bassin</th><th>Cages</th><th class="col-recent">-48h</th><th class="col-aged">+48h</th><th>Total</th></tr></thead>
+      <tbody>
+        ${basinRows}
+        <tr class="total-row"><td>Total</td><td>${totalCages}</td><td class="c-recent">${fmtTotals(allRecent)}</td><td class="c-aged">${fmtTotals(allAged)}</td><td>${fmtTotals(allBoth)}</td></tr>
+      </tbody>
+    </table></div>`;
+
+  if(activeTab === 'total'){
+    document.getElementById('statNum').innerHTML = `${totalCages}`;
+    document.querySelector('.stat .label').textContent = 'cages (bassins 1 à 4)';
+  }
+}
+
 function renderSummary(){
+  if(activeTab === 'total') renderTotal();
   const recent = {}; // key "name||unit" -> total
   const aged = {};
 
@@ -2079,11 +2234,13 @@ function switchTab(tab){
   document.getElementById('tabBtnFroid').classList.toggle('active', tab==='froid');
   document.getElementById('tabBtnRect').classList.toggle('active', tab==='rect');
   document.getElementById('tabBtnHistory').classList.toggle('active', tab==='historique');
+  document.getElementById('tabBtnTotal').classList.toggle('active', tab==='total');
+  document.getElementById('tabTotal').classList.toggle('active', tab==='total');
   document.getElementById('tabFroid').classList.toggle('active', tab==='froid');
   document.getElementById('tabRect').classList.toggle('active', tab==='rect');
   document.getElementById('tabHistory').classList.toggle('active', tab==='historique');
   document.getElementById('clearRectBtn').style.display = tab === 'rect' ? 'inline-block' : 'none';
-  document.getElementById('summaryWrap').style.display = tab === 'historique' ? 'none' : 'block';
+  document.getElementById('summaryWrap').style.display = (tab === 'historique' || tab === 'total') ? 'none' : 'block';
   setTimeout(updateFreezeBtn, 0);
 
   if(tab === 'froid'){
@@ -2094,6 +2251,10 @@ function switchTab(tab){
     document.getElementById('statNum').innerHTML = `${stateRect.length}`;
     document.querySelector('.stat .label').textContent = 'cages placées';
     renderSummary();
+  } else if(tab === 'total'){
+    activeTab = 'total';
+    document.getElementById('footerHint').textContent = "TOTAL DES BASSINS 1 À 4 · MIS À JOUR EN DIRECT · PRÉPARATION NON COMPTÉE";
+    renderTotal();
   } else {
     document.getElementById('footerHint').textContent = "JOURNAL EN LECTURE SEULE · GROUPÉ PAR JOUR, LE PLUS RÉCENT EN PREMIER";
     document.getElementById('statNum').innerHTML = `${historyEntries.length}`;
@@ -2105,6 +2266,7 @@ function switchTab(tab){
 document.getElementById('tabBtnFroid').addEventListener('click', () => switchTab('froid'));
 document.getElementById('tabBtnRect').addEventListener('click', () => switchTab('rect'));
 document.getElementById('tabBtnHistory').addEventListener('click', () => switchTab('historique'));
+document.getElementById('tabBtnTotal').addEventListener('click', () => switchTab('total'));
 GRID_TAB_IDS.forEach(id => {
   document.getElementById('subtabBtn' + id.toUpperCase()).addEventListener('click', () => switchSubTab(id));
 });
