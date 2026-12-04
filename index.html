@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.3, maximum-scale=4, user-scalable=yes">
 <title>Bassin de refroidissement — KYS Marine</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0F2C38">
@@ -267,7 +267,7 @@
   }
   @media (max-width: 720px){
     .grid-row{ gap:7px; }
-    .basin{ overflow-x:auto; }
+    /* plus de défilement interne : le bassin garde sa taille et on le dézoome/zoome à deux doigts */
     .grid{ min-width: 420px; }
   }
 
