@@ -267,7 +267,9 @@
   }
   @media (max-width: 720px){
     .grid-row{ gap:7px; }
-    /* plus de défilement interne : le bassin garde sa taille et on le dézoome/zoome à deux doigts */
+    /* le bassin (fond bleu + vagues) s'agrandit avec son contenu au lieu de le laisser déborder */
+    body{ width: fit-content; min-width: 100%; }
+    .basin-wrap{ width: fit-content; min-width: 100%; }
     .grid{ min-width: 420px; }
   }
 
@@ -1062,7 +1064,7 @@
   </div>
   <div class="header-settings">
     <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
-    <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac par défaut</button>
+    <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac · Temps purif</button>
     <button class="settings-link" id="clearRectBtn" type="button" style="display:none;">🗑 Tout effacer</button>
     <div class="stat">
       <div class="num" id="statNum">0<span>/16</span></div>
@@ -1177,11 +1179,11 @@
   <p class="summary-subtitle" id="summarySubtitle">Cages de ce bassin, référence par référence</p>
   <div class="summary-grid">
     <div class="summary-block recent">
-      <h3><span class="dot"></span>Déposées il y a -48h</h3>
+      <h3><span class="dot"></span><span data-purif="recent">Déposées il y a -48h</span></h3>
       <div id="summaryRecent"></div>
     </div>
     <div class="summary-block aged">
-      <h3><span class="dot"></span>Déposées il y a +48h</h3>
+      <h3><span class="dot"></span><span data-purif="aged">Déposées il y a +48h</span></h3>
       <div id="summaryAged"></div>
     </div>
   </div>
@@ -1236,6 +1238,11 @@
       <input type="text" id="defaultPoidsBac" placeholder="ex : 18" inputmode="decimal">
     </div>
     <p class="hint">Cette valeur préremplit automatiquement le champ « poids/bac » de chaque nouvelle référence en Kg. Tu peux toujours la modifier ligne par ligne.</p>
+    <div class="field">
+      <label>Temps de purification (heures)</label>
+      <input type="text" id="purifHoursInput" placeholder="ex : 48" inputmode="decimal">
+    </div>
+    <p class="hint">Durée après laquelle une cage passe de rouge (en purification) à verte (purifiée). Actuellement 48 h par défaut. Le changement s'applique à tous les bassins et appareils.</p>
     <div class="panel-actions">
       <button class="btn btn-cancel" id="settingsCancelBtn" type="button">Fermer</button>
       <button class="btn btn-save" id="settingsSaveBtn" type="button">Enregistrer</button>
@@ -1361,6 +1368,25 @@ db.collection(COLLECTION).doc('plage').onSnapshot((snap) => {
   renderRect();
 }, (err) => console.warn('Lecture Firestore échouée (plage) :', err.message));
 
+/* ---------- Temps de purification (réglable, partagé via Firestore) ---------- */
+let purifHours = 48;
+function fmtHours(h){ return String(Number.isInteger(h) ? h : parseFloat(h.toFixed(2))).replace('.', ','); }
+function purifLabel(kind){ return `${kind === 'recent' ? '-' : '+'}${fmtHours(purifHours)}h`; }
+function applyPurifChange(){
+  document.querySelectorAll('[data-purif]').forEach(el => {
+    el.textContent = `Déposées il y a ${purifLabel(el.dataset.purif)}`;
+  });
+  if(typeof renderAllViews === 'function') renderAllViews();
+}
+function savePurifHours(h){
+  purifHours = h;
+  db.collection(COLLECTION).doc('settings').set({
+    purifHours: h,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+  }, { merge:true }).catch((e) => console.warn('Écriture Firestore échouée (purif) :', e.message));
+  applyPurifChange();
+}
+
 function loadDefaultPoidsBac(){
   return window.__defaultPoidsBac || '';
 }
@@ -1369,9 +1395,13 @@ function saveDefaultPoidsBac(val){
   db.collection(COLLECTION).doc('settings').set({
     defaultPoidsBac: val,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-  }).catch((e) => console.warn('Écriture Firestore échouée (settings) :', e.message));
+  }, { merge:true }).catch((e) => console.warn('Écriture Firestore échouée (settings) :', e.message));
 }
 db.collection(COLLECTION).doc('settings').onSnapshot((snap) => {
+  if(snap.exists && typeof snap.data().purifHours === 'number' && snap.data().purifHours > 0 && snap.data().purifHours !== purifHours){
+    purifHours = snap.data().purifHours;
+    applyPurifChange();
+  }
   if(snap.exists && typeof snap.data().defaultPoidsBac === 'string'){
     window.__defaultPoidsBac = snap.data().defaultPoidsBac;
   } else {
@@ -1411,7 +1441,7 @@ function dateAgeClass(iso){
   const dropped = new Date(iso + 'T00:00:00');
   const now = new Date();
   const hoursSince = (now - dropped) / 36e5;
-  if(hoursSince <= 48) return 'recent';
+  if(hoursSince <= purifHours) return 'recent';
   return 'aged';
 }
 
@@ -1838,17 +1868,17 @@ function renderTotal(){
     <h2 class="summary-title">Total Froid — Bassins 1 à 4</h2>
     <p class="summary-subtitle">Cumul des 4 bassins, référence par référence, avec le détail par bassin et les cages concernées</p>
     <div class="summary-grid">
-      ${blockHtml('recent', 'Déposées il y a -48h', buckets.recent)}
-      ${blockHtml('aged', 'Déposées il y a +48h', buckets.aged)}
+      ${blockHtml('recent', 'Déposées il y a ' + purifLabel('recent'), buckets.recent)}
+      ${blockHtml('aged', 'Déposées il y a ' + purifLabel('aged'), buckets.aged)}
     </div>
     <div class="summary-grand">
-      <span class="grand-label">Total général (-48h + +48h)</span>
+      <span class="grand-label">Total général (${purifLabel('recent')} + ${purifLabel('aged')})</span>
       <span class="grand-val">${Object.keys(allBoth).length ? fmtTotals(allBoth) : '—'}</span>
     </div>
     ${undated ? `<p class="summary-subtitle" style="margin-top:12px;">${undated} cage(s) sans date non comptée(s)</p>` : ''}
     <h3 class="total-section-title">Détail par bassin</h3>
     <div class="total-scroll"><table class="total-table">
-      <thead><tr><th>Bassin</th><th>Cages</th><th class="col-recent">-48h</th><th class="col-aged">+48h</th><th>Total</th></tr></thead>
+      <thead><tr><th>Bassin</th><th>Cages</th><th class="col-recent">${purifLabel('recent')}</th><th class="col-aged">${purifLabel('aged')}</th><th>Total</th></tr></thead>
       <tbody>
         ${basinRows}
         <tr class="total-row"><td>Total</td><td>${totalCages}</td><td class="c-recent">${fmtTotals(allRecent)}</td><td class="c-aged">${fmtTotals(allAged)}</td><td>${fmtTotals(allBoth)}</td></tr>
@@ -1909,7 +1939,7 @@ function renderSummary(){
   if(grandEl){
     const both = {};
     [recent, aged].forEach(d => Object.keys(d).forEach(k => { both[k] = (both[k] || 0) + d[k]; }));
-    grandEl.innerHTML = `<span class="grand-label">Total général (-48h + +48h)</span><span class="grand-val">${Object.keys(both).length ? fmtTotals(both) : '—'}</span>`;
+    grandEl.innerHTML = `<span class="grand-label">Total général (${purifLabel('recent')} + ${purifLabel('aged')})</span><span class="grand-val">${Object.keys(both).length ? fmtTotals(both) : '—'}</span>`;
   }
 
   fillBlock('summaryRecent', recent);
@@ -2525,6 +2555,7 @@ document.addEventListener('keydown', (e) => {
 
 document.getElementById('settingsBtn').addEventListener('click', () => {
   document.getElementById('defaultPoidsBac').value = loadDefaultPoidsBac();
+  document.getElementById('purifHoursInput').value = fmtHours(purifHours);
   document.getElementById('settingsOverlay').classList.add('open');
 });
 document.getElementById('settingsCancelBtn').addEventListener('click', () => {
@@ -2535,8 +2566,16 @@ document.getElementById('settingsOverlay').addEventListener('click', (e) => {
 });
 document.getElementById('settingsSaveBtn').addEventListener('click', () => {
   saveDefaultPoidsBac(document.getElementById('defaultPoidsBac').value.trim());
+  const h = parseFloat(document.getElementById('purifHoursInput').value.replace(',', '.'));
+  if(h > 0 && h <= 8760 && h !== purifHours) savePurifHours(h);
   document.getElementById('settingsOverlay').classList.remove('open');
 });
+
+function renderAllViews(){
+  BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
+  renderRect();
+  if(activeTab === 'total') renderTotal();
+}
 
 BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
 renderRect();
