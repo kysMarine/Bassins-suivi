@@ -40,6 +40,51 @@
     gap:16px;
     border-bottom:1px solid var(--line);
   }
+  .cage-search{ position:relative; flex:0 1 320px; margin-left:auto; margin-right:auto; align-self:center; }
+  .cage-search input{
+    width:100%;
+    background: rgba(241,236,221,0.06);
+    border:1px solid rgba(241,236,221,0.22);
+    color: var(--foam);
+    font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    font-size:13px;
+    padding:9px 12px;
+    border-radius:2px;
+  }
+  .cage-search input:focus{ outline:none; border-color: var(--tide); }
+  .cage-search input::placeholder{ color: rgba(241,236,221,0.4); }
+  .cage-search-results{
+    display:none;
+    position:absolute; left:0; right:0; top:calc(100% + 4px);
+    min-width:260px;
+    max-height:60vh; overflow-y:auto;
+    background: var(--deep);
+    border:1px solid var(--tide);
+    border-radius:3px;
+    box-shadow:0 12px 30px rgba(0,0,0,0.5);
+    z-index:80;
+  }
+  .cage-search-results.open{ display:block; }
+  .cage-search-results button{
+    display:flex; align-items:baseline; gap:10px; width:100%;
+    text-align:left; background:transparent; border:none; border-bottom:1px solid rgba(241,236,221,0.08);
+    color: var(--foam); padding:10px 12px; cursor:pointer;
+    font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size:12.5px;
+  }
+  .cage-search-results button:hover, .cage-search-results button:focus{ background: rgba(199,154,75,0.15); outline:none; }
+  .cage-search-results .sr-basin{ color: var(--tide); flex:none; min-width:92px; }
+  .cage-search-results .sr-id{ font-weight:700; flex:none; }
+  .cage-search-results .sr-refs{ color: var(--shell); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cage-search-results .sr-empty{ padding:12px; color: var(--shell); font-size:12.5px; font-style:italic; }
+  .cell.found, .rect-cage.found{
+    border-color: var(--tide) !important;
+    z-index:6;
+    animation: foundPulse 1s ease-in-out 5;
+  }
+  @keyframes foundPulse{
+    0%,100%{ box-shadow: 0 0 0 3px var(--tide), 0 0 14px rgba(199,154,75,0.55); }
+    50%{ box-shadow: 0 0 0 6px rgba(199,154,75,0.35), 0 0 26px rgba(199,154,75,0.8); }
+  }
   .eyebrow{
     font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
     font-size:11px;
@@ -767,6 +812,33 @@
     padding: 6px 8px;
     overflow:hidden;
   }
+  .cage-head{ display:flex; align-items:center; gap:3px; margin-bottom:6px; }
+  .cage-head .cage-id{ margin-bottom:0; }
+  .rect-cage.shape-anneau .cage-head{ margin-bottom:3px; }
+  .comment-dot{
+    flex:none;
+    width:22px; height:22px;           /* grande zone tactile */
+    margin:-4px;
+    padding:0;
+    border:none;
+    background: radial-gradient(circle, #E5383B 0 5px, rgba(229,56,59,0.35) 5.5px 7px, transparent 7.5px);
+    cursor:pointer;
+    animation: dotPulse 1.8s ease-in-out infinite;
+  }
+  @keyframes dotPulse{ 0%,100%{ opacity:1; } 50%{ opacity:.55; } }
+  .comment-view-text{
+    white-space:pre-wrap;
+    word-break:break-word;
+    font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size:15px;
+    line-height:1.5;
+    color: var(--foam);
+    background: rgba(229,56,59,0.08);
+    border-left:3px solid #E5383B;
+    padding:12px 14px;
+    border-radius:2px;
+    margin-bottom:6px;
+  }
   .rect-cage.shape-anneau .cage-id{ font-size:11px; height:18px; min-width:20px; padding:0 5px; margin-bottom:3px; }
   .rect-cage.shape-anneau .ref-line{ font-size:8.5px; gap:3px; }
   .rect-cage.shape-anneau .cage-comment{ font-size:8px; margin-top:2px; }
@@ -1064,6 +1136,10 @@
     <p class="eyebrow">KYS Marine · Bassins</p>
     <h1>Plan des cages</h1>
   </div>
+  <div class="cage-search" id="cageSearch">
+    <input type="search" id="cageSearchInput" placeholder="🔍 Rechercher une cage…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <div class="cage-search-results" id="cageSearchResults"></div>
+  </div>
   <div class="header-settings">
     <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
     <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac · Temps purif</button>
@@ -1212,10 +1288,14 @@
       <div id="refRows"></div>
       <button class="add-ref" id="addRefBtn" type="button">+ Ajouter une référence</button>
     </div>
-    <div class="field" id="commentFieldWrap" style="display:none;">
-      <label>Commentaires</label>
-      <div class="comment-row">
-        <textarea id="cageComment" rows="2" placeholder="Note libre sur cette cage…"></textarea>
+    <div class="field" id="commentFieldWrap">
+      <button class="add-ref" id="addCommentBtn" type="button">+ Ajouter un commentaire</button>
+      <div id="commentBox" style="display:none;">
+        <label>Commentaire <span style="color:#E5383B;">● signalé par un point rouge</span></label>
+        <div class="comment-row">
+          <textarea id="cageComment" rows="3" placeholder="Note libre sur cette cage…"></textarea>
+        </div>
+        <button class="add-ref" id="rmCommentBtn" type="button">Retirer le commentaire</button>
       </div>
     </div>
     <div class="field">
@@ -1228,6 +1308,17 @@
     </div>
     <div class="panel-actions" id="deleteRow" style="display:none;">
       <button class="btn btn-delete" id="deleteBtn" type="button">Vider cet emplacement</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="commentOverlay">
+  <div class="panel small">
+    <h2 id="commentViewTitle">Commentaire</h2>
+    <div class="comment-view-text" id="commentViewText"></div>
+    <div class="panel-actions">
+      <button class="btn btn-cancel" id="commentCloseBtn" type="button">Fermer</button>
+      <button class="btn btn-save" id="commentEditBtn" type="button">Modifier</button>
     </div>
   </div>
 </div>
@@ -1456,11 +1547,14 @@ function dateAgeClass(iso){
   return 'aged';
 }
 
-function cageCardHTML(cage){
+function cageCardHTML(cage, showCommentText){
+  const idHtml = cage.comment
+    ? `<div class="cage-head"><button type="button" class="comment-dot" title="Lire le commentaire" aria-label="Commentaire à lire"></button><div class="cage-id">${escapeHtml(cage.id)}</div></div>`
+    : `<div class="cage-id">${escapeHtml(cage.id)}</div>`;
   return `
     <button type="button" class="del-cross" title="Supprimer">×</button>
     <div class="drag-handle"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="cage-id">${escapeHtml(cage.id)}</div>
+    ${idHtml}
     <div class="refs">
       ${cage.refs.map(r => {
         let display;
@@ -1473,7 +1567,7 @@ function cageCardHTML(cage){
         return `<div class="ref-line"><span class="ref-name">${escapeHtml(r.name)}</span><span>${display}</span></div>`;
       }).join('')}
     </div>
-    ${cage.comment ? `<div class="cage-comment">${escapeHtml(cage.comment)}</div>` : ''}
+    ${cage.comment && showCommentText ? `<div class="cage-comment">${escapeHtml(cage.comment)}</div>` : ''}
     ${cage.date ? `<div class="cage-date ${dateAgeClass(cage.date)}">${fmtDate(cage.date)}</div>` : ''}
   `;
 }
@@ -1613,7 +1707,7 @@ function renderRect(){
     if(isFrozen('rect') && isPicked('rect', i)) card.classList.add('picked');
     card.style.left = cage.x + '%';
     card.style.top = cage.y + '%';
-    card.innerHTML = cageCardHTML(cage);
+    card.innerHTML = cageCardHTML(cage, true);
     rectEl.appendChild(card);
   });
 
@@ -1971,8 +2065,12 @@ function attachGridPointerHandlers(basinId){
   const gridEl = basin.gridEl;
 
   gridEl.querySelectorAll('.cell').forEach(cell => {
-    cell.addEventListener('click', () => {
+    cell.addEventListener('click', (e) => {
       if(suppressNextClick){ suppressNextClick = false; return; }
+      if(e.target.closest('.comment-dot')){
+        showCommentView({ type:'grid', basinId, row: parseInt(cell.dataset.row, 10), col: parseInt(cell.dataset.col, 10) });
+        return;
+      }
       if(cell.classList.contains('blocked') || cell.classList.contains('spacer')) return;
       if(isFrozen(basinId)){
         if(cell.classList.contains('empty')) return;
@@ -2163,8 +2261,12 @@ function onPointerUp(e){
 /* ---------------- Rectangular basin: click-to-place + free drag ---------------- */
 function attachRectPointerHandlers(){
   document.querySelectorAll('.rect-cage').forEach(card => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
       if(suppressNextClick){ suppressNextClick = false; return; }
+      if(e.target.closest('.comment-dot')){
+        showCommentView({ type:'rect', index: parseInt(card.dataset.index, 10) });
+        return;
+      }
       if(isFrozen('rect')){
         const idx = parseInt(card.dataset.index, 10);
         togglePicked('rect', idx);
@@ -2451,14 +2553,48 @@ document.getElementById('addRefBtn').addEventListener('click', () => {
   refRows.appendChild(makeRefRow('', 'kg'));
 });
 
+function showCommentBox(show){
+  document.getElementById('commentBox').style.display = show ? 'block' : 'none';
+  document.getElementById('addCommentBtn').style.display = show ? 'none' : 'block';
+}
+document.getElementById('addCommentBtn').addEventListener('click', () => {
+  showCommentBox(true);
+  document.getElementById('cageComment').focus();
+});
+document.getElementById('rmCommentBtn').addEventListener('click', () => {
+  document.getElementById('cageComment').value = '';
+  showCommentBox(false);
+});
+
+/* Lecture d'un commentaire (point rouge) : fonctionne aussi quand le bassin est figé */
+let commentViewTarget = null;
+function showCommentView(target){
+  const cage = target.type === 'grid' ? basins[target.basinId].state[target.row][target.col] : stateRect[target.index];
+  if(!cage || !cage.comment) return;
+  commentViewTarget = target;
+  document.getElementById('commentViewTitle').textContent = `Cage ${cage.id} — commentaire`;
+  document.getElementById('commentViewText').textContent = cage.comment;
+  const frozen = isFrozen(target.type === 'grid' ? target.basinId : 'rect');
+  document.getElementById('commentEditBtn').style.display = frozen ? 'none' : '';
+  document.getElementById('commentOverlay').classList.add('open');
+}
+function closeCommentView(){ document.getElementById('commentOverlay').classList.remove('open'); }
+document.getElementById('commentCloseBtn').addEventListener('click', closeCommentView);
+document.getElementById('commentOverlay').addEventListener('click', (e) => { if(e.target.id === 'commentOverlay') closeCommentView(); });
+document.getElementById('commentEditBtn').addEventListener('click', () => {
+  const t = commentViewTarget;
+  closeCommentView();
+  if(t) openPanel(t);
+});
+
 function openPanel(target){
   editingTarget = target;
   const cage = target.type === 'grid' ? basins[target.basinId].state[target.row][target.col]
     : (target.index !== null ? stateRect[target.index] : null);
   refRows.innerHTML = '';
 
-  document.getElementById('commentFieldWrap').style.display = target.type === 'rect' ? 'block' : 'none';
   document.getElementById('cageComment').value = (cage && cage.comment) ? cage.comment : '';
+  showCommentBox(!!(cage && cage.comment));
   optAnneau.checked = cage && cage.shape === 'anneau';
   optGrande.checked = cage && cage.shape === 'grande';
 
@@ -2511,9 +2647,9 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   });
   const cageData = { id, refs, date: cageDateInput.value };
   cageData.shape = optAnneau.checked ? 'anneau' : (optGrande.checked ? 'grande' : 'normal');
-  if(editingTarget.type === 'rect'){
-    cageData.comment = document.getElementById('cageComment').value.trim();
-  }
+  const commentText = document.getElementById('commentBox').style.display !== 'none'
+    ? document.getElementById('cageComment').value.trim() : '';
+  if(commentText) cageData.comment = commentText;
 
   if(editingTarget.type === 'grid'){
     const oldCage = basins[editingTarget.basinId].state[editingTarget.row][editingTarget.col];
@@ -2561,7 +2697,8 @@ document.getElementById('deleteBtn').addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if(e.key === 'Escape' && overlay.classList.contains('open')) closePanel();
+  if(e.key === 'Escape' && document.getElementById('commentOverlay').classList.contains('open')) closeCommentView();
+  else if(e.key === 'Escape' && overlay.classList.contains('open')) closePanel();
 });
 
 document.getElementById('settingsBtn').addEventListener('click', () => {
@@ -2640,6 +2777,82 @@ document.getElementById('importBackupFile').addEventListener('change', (e) => {
   };
   reader.readAsText(file);
 });
+
+/* ---------- Recherche de cage : saute au bon bassin et la sélectionne ---------- */
+const SEARCH_BASIN_IDS = ['b4', 'b3', 'b2', 'b1', 'pre'];
+function findCages(query){
+  const q = query.trim().toLowerCase();
+  if(!q) return [];
+  const out = [];
+  const rank = (id) => { id = String(id || '').toLowerCase(); return id === q ? 0 : id.startsWith(q) ? 1 : id.includes(q) ? 2 : -1; };
+  SEARCH_BASIN_IDS.forEach(bid => {
+    basins[bid].state.forEach((row, r) => row.forEach((cage, c) => {
+      if(!cage || cage.blocked || cage.spacer) return;
+      const k = rank(cage.id);
+      if(k >= 0) out.push({ kind:'grid', basinId:bid, row:r, col:c, cage, rank:k });
+    }));
+  });
+  stateRect.forEach((cage, i) => {
+    const k = rank(cage.id);
+    if(k >= 0) out.push({ kind:'rect', index:i, cage, rank:k });
+  });
+  return out.map((x, i) => [x, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0]).slice(0, 12);
+}
+function flashFound(el){
+  if(!el) return;
+  document.querySelectorAll('.found').forEach(e => e.classList.remove('found'));
+  el.classList.add('found');
+  el.scrollIntoView({ block:'center', inline:'center', behavior:'smooth' });
+  setTimeout(() => el.classList.remove('found'), 5500);
+}
+function goToCage(res){
+  closeCageSearchResults();
+  if(res.kind === 'grid'){
+    switchTab('froid');
+    switchSubTab(res.basinId);
+    requestAnimationFrame(() => flashFound(basins[res.basinId].gridEl.querySelector(`.cell[data-row="${res.row}"][data-col="${res.col}"]`)));
+  } else {
+    switchTab('rect');
+    rectPage = res.cage.page || 0;
+    renderRect();
+    requestAnimationFrame(() => flashFound(document.querySelector(`.rect-cage[data-index="${res.index}"]`)));
+  }
+}
+const cageSearchInput = document.getElementById('cageSearchInput');
+const cageSearchResults = document.getElementById('cageSearchResults');
+function closeCageSearchResults(){ cageSearchResults.classList.remove('open'); }
+function renderCageSearchResults(){
+  const q = cageSearchInput.value.trim();
+  if(!q){ closeCageSearchResults(); return; }
+  const found = findCages(q);
+  window.__lastSearch = found;
+  if(found.length === 0){
+    cageSearchResults.innerHTML = `<div class="sr-empty">Aucune cage « ${escapeHtml(q)} »</div>`;
+  } else {
+    cageSearchResults.innerHTML = found.map((res, i) => {
+      const label = res.kind === 'grid' ? BASIN_LABELS[res.basinId] : BASIN_LABELS.rect;
+      const refs = (res.cage.refs || []).filter(r => r.name).slice(0, 3).map(r => `${escapeHtml(r.name)} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
+      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-refs">${refs}</span></button>`;
+    }).join('');
+  }
+  cageSearchResults.classList.add('open');
+}
+cageSearchInput.addEventListener('input', renderCageSearchResults);
+cageSearchInput.addEventListener('focus', renderCageSearchResults);
+cageSearchInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    const found = findCages(cageSearchInput.value);
+    if(found.length){ goToCage(found[0]); cageSearchInput.blur(); } else { renderCageSearchResults(); }
+  } else if(e.key === 'Escape'){
+    closeCageSearchResults(); cageSearchInput.blur();
+  }
+});
+cageSearchResults.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-i]');
+  if(btn && window.__lastSearch) goToCage(window.__lastSearch[parseInt(btn.dataset.i, 10)]);
+});
+document.addEventListener('click', (e) => { if(!e.target.closest('#cageSearch')) closeCageSearchResults(); });
 
 function renderAllViews(){
   BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
