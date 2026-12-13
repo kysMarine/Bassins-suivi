@@ -706,6 +706,8 @@
     z-index:5;
   }
   .panel.small{ max-width:340px; }
+  .backup-row{ display:flex; flex-wrap:wrap; gap:8px; }
+  .backup-row .btn{ flex:1 1 auto; }
   .hint{
     font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size:12px;
@@ -1243,6 +1245,15 @@
       <input type="text" id="purifHoursInput" placeholder="ex : 48" inputmode="decimal">
     </div>
     <p class="hint">Durée après laquelle une cage passe de rouge (en purification) à verte (purifiée). Actuellement 48 h par défaut. Le changement s'applique à tous les bassins et appareils.</p>
+    <div class="field">
+      <label>Sauvegarde</label>
+      <div class="backup-row">
+        <button class="btn btn-cancel" id="exportBackupBtn" type="button">⬇ Exporter (JSON)</button>
+        <button class="btn btn-cancel" id="importBackupBtn" type="button">⬆ Importer une sauvegarde</button>
+      </div>
+      <input type="file" id="importBackupFile" accept=".json,application/json" style="display:none">
+    </div>
+    <p class="hint">« Exporter » télécharge l'état actuel de tous les bassins. « Importer » remplace tout par le contenu d'un fichier de sauvegarde (par exemple celui du dossier Google Drive).</p>
     <div class="panel-actions">
       <button class="btn btn-cancel" id="settingsCancelBtn" type="button">Fermer</button>
       <button class="btn btn-save" id="settingsSaveBtn" type="button">Enregistrer</button>
@@ -2569,6 +2580,65 @@ document.getElementById('settingsSaveBtn').addEventListener('click', () => {
   const h = parseFloat(document.getElementById('purifHoursInput').value.replace(',', '.'));
   if(h > 0 && h <= 8760 && h !== purifHours) savePurifHours(h);
   document.getElementById('settingsOverlay').classList.remove('open');
+});
+
+/* ---------- Sauvegarde : export / import JSON (même format que le script Google Drive) ---------- */
+function buildBackup(){
+  const data = { app:'kys-bassins', version:1, date:new Date().toISOString(), basins:{}, plage:stateRect,
+    settings:{ purifHours, defaultPoidsBac: loadDefaultPoidsBac() } };
+  BASIN_CONFIGS.forEach(cfg => { data.basins[cfg.id] = basins[cfg.id].state; });
+  return data;
+}
+function exportBackup(){
+  const d = new Date(), pad = n => String(n).padStart(2,'0');
+  const name = `bassins-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.json`;
+  const blob = new Blob([JSON.stringify(buildBackup(), null, 1)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function validBackup(data){
+  if(!data || data.app !== 'kys-bassins' || !data.basins) return 'Ce fichier n\'est pas une sauvegarde des bassins.';
+  for(const cfg of BASIN_CONFIGS){
+    const st = data.basins[cfg.id];
+    if(st !== undefined && !(Array.isArray(st) && st.every(Array.isArray))) return `Données du ${BASIN_LABELS[cfg.id]} invalides.`;
+  }
+  if(data.plage !== undefined && !Array.isArray(data.plage)) return 'Données du Bassin Plage invalides.';
+  return '';
+}
+function applyBackup(data){
+  BASIN_CONFIGS.forEach(cfg => {
+    if(Array.isArray(data.basins[cfg.id])){
+      basins[cfg.id].state = data.basins[cfg.id];
+      saveGridState(cfg.id);
+    }
+  });
+  if(Array.isArray(data.plage)){ stateRect = data.plage; saveStateRect(); }
+  if(data.settings){
+    if(typeof data.settings.defaultPoidsBac === 'string') saveDefaultPoidsBac(data.settings.defaultPoidsBac);
+    if(data.settings.purifHours > 0) savePurifHours(Number(data.settings.purifHours));
+  }
+  renderAllViews();
+}
+document.getElementById('exportBackupBtn').addEventListener('click', exportBackup);
+document.getElementById('importBackupBtn').addEventListener('click', () => document.getElementById('importBackupFile').click());
+document.getElementById('importBackupFile').addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    let data = null;
+    try{ data = JSON.parse(reader.result); }catch(err){}
+    const problem = data ? validBackup(data) : 'Fichier illisible (JSON invalide).';
+    if(problem){ alert(problem); return; }
+    const when = String(data.date || '').slice(0,10) || 'date inconnue';
+    if(!confirm(`Restaurer la sauvegarde du ${when} ?\n\nTOUS les bassins actuels seront remplacés par ce fichier (sur tous les appareils).`)) return;
+    applyBackup(data);
+    document.getElementById('settingsOverlay').classList.remove('open');
+  };
+  reader.readAsText(file);
 });
 
 function renderAllViews(){
