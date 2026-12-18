@@ -75,6 +75,7 @@
   .cage-search-results button:hover, .cage-search-results button:focus{ background: rgba(199,154,75,0.15); outline:none; }
   .cage-search-results .sr-basin{ color: var(--tide); flex:none; min-width:92px; }
   .cage-search-results .sr-id{ font-weight:700; flex:none; }
+  .cage-search-results .sr-date{ color: var(--tide); flex:none; font-size:12px; }
   .cage-search-results .sr-refs{ color: var(--shell); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .cage-search-results .sr-empty{ padding:12px; color: var(--shell); font-size:12.5px; font-style:italic; }
   .cell.found, .rect-cage.found{
@@ -2977,7 +2978,7 @@ function renderCageSearchResults(){
     cageSearchResults.innerHTML = found.map((res, i) => {
       const label = res.kind === 'grid' ? BASIN_LABELS[res.basinId] : BASIN_LABELS.rect;
       const refs = (res.cage.refs || []).filter(r => r.name).slice(0, 3).map(r => `${escapeHtml(r.name)} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
-      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-refs">${refs}</span></button>`;
+      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-date">${res.cage.date ? fmtDate(res.cage.date) : '—'}</span><span class="sr-refs">${refs}</span></button>`;
     }).join('');
   }
   cageSearchResults.classList.add('open');
@@ -3038,7 +3039,7 @@ function renderRefSearchResults(){
     refSearchResults.innerHTML = `<div class="sr-empty" style="font-style:normal;">${found.length} cage${found.length > 1 ? 's' : ''} trouvée${found.length > 1 ? 's' : ''}</div>` + found.map((res, i) => {
       const label = res.kind === 'grid' ? BASIN_LABELS[res.basinId] : BASIN_LABELS.rect;
       const refs = res.matched.map(r => `${escapeHtml(r.name)} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
-      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-refs">${refs}</span></button>`;
+      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-date">${res.cage.date ? fmtDate(res.cage.date) : '—'}</span><span class="sr-refs">${refs}</span></button>`;
     }).join('');
   }
   refSearchResults.classList.add('open');
