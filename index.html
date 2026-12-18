@@ -978,6 +978,9 @@
   }
   .summary-grand .grand-label{ color: var(--tide); text-transform:uppercase; letter-spacing:.08em; font-size:11.5px; }
   .summary-grand .grand-val{ color: var(--foam); font-weight:700; }
+  .total-scope{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .scope-btn{background:rgba(255,255,255,.06);color:var(--shell);border:1px solid rgba(185,199,190,.3);border-radius:999px;padding:7px 16px;font:inherit;font-size:13px;cursor:pointer}
+  .scope-btn.active{background:var(--tide);color:var(--deep);border-color:var(--tide);font-weight:600}
   .total-wrap{
     max-width:1140px;
     margin: 28px auto 50px;
@@ -1162,12 +1165,23 @@
 
 <div class="tab-panel active" id="tabFroid">
   <div class="subtabs">
+    <button class="subtab-btn" id="subtabBtnCREFF" data-basin="creff" type="button">Le Creff</button>
     <button class="subtab-btn" id="subtabBtnLOC" data-basin="loc" type="button">Loc</button>
     <button class="subtab-btn" id="subtabBtnB4" data-basin="b4" type="button">Bassin 4</button>
     <button class="subtab-btn active" id="subtabBtnB3" data-basin="b3" type="button">Bassin 3</button>
     <button class="subtab-btn" id="subtabBtnB2" data-basin="b2" type="button">Bassin 2</button>
     <button class="subtab-btn" id="subtabBtnB1" data-basin="b1" type="button">Bassin 1</button>
     <button class="subtab-btn" id="subtabBtnPRE" data-basin="pre" type="button">Préparation</button>
+  </div>
+
+  <div class="subtab-panel" id="subtabCREFF">
+    <div class="basin-wrap">
+      <div class="wave"></div>
+      <div class="basin">
+        <div class="grid" id="gridCREFF"></div>
+      </div>
+      <div class="wave bottom"></div>
+    </div>
   </div>
 
   <div class="subtab-panel" id="subtabLOC">
@@ -1385,6 +1399,7 @@ const N = 16;
 
 const BASIN_CONFIGS = [
   { id:'pre', legacyKey:'kysBasinCages_pre_v1', legacy:false },
+  { id:'creff', legacyKey:'kysBasinCages_creff_v1', legacy:false },
   { id:'loc', legacyKey:'kysBasinCages_loc_v1', legacy:false },
   { id:'b4', legacyKey:'kysBasinCages_b4_v1', legacy:false },
   { id:'b3', legacyKey:'kysBasinCages_b3_v1', legacy:false },
@@ -1761,7 +1776,7 @@ function fmtQty(n, unit){
   return unit === 'kg' ? `${val} Kg` : `${val} p`;
 }
 
-const BASIN_LABELS = { loc:'Loc', pre:'Préparation', b4:'Bassin 4', b3:'Bassin 3', b2:'Bassin 2', b1:'Bassin 1', rect:'Bassin Plage' };
+const BASIN_LABELS = { creff:'Le Creff', loc:'Loc', pre:'Préparation', b4:'Bassin 4', b3:'Bassin 3', b2:'Bassin 2', b1:'Bassin 1', rect:'Bassin Plage' };
 
 /* ---------------- Historique (journal des ajouts/modifs/suppressions/déplacements) ---------------- */
 const ACTION_LABELS = {
@@ -1849,7 +1864,7 @@ function renderHistory(){
   if(clearBtn) clearBtn.classList.toggle('visible', !!historyCageFilter);
   if(filterLabel) filterLabel.textContent = historyCageFilter ? `Filtré sur la cage « ${historyCageFilter} »` : '';
 
-  const froidBasins = [BASIN_LABELS.loc, BASIN_LABELS.pre, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1];
+  const froidBasins = [BASIN_LABELS.creff, BASIN_LABELS.loc, BASIN_LABELS.pre, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1];
   let filtered = historyEntries.filter((entry) =>
     historyFilter === 'froid' ? froidBasins.includes(entry.basin) : entry.basin === BASIN_LABELS.rect
   );
@@ -1923,17 +1938,22 @@ function refGroupName(name){
   if(!(low in _refGroupCase)) _refGroupCase[low] = first;
   return _refGroupCase[low];
 }
-const TOTAL_BASIN_IDS = ['loc', 'b4', 'b3', 'b2', 'b1']; // Préparation volontairement exclue
+const TOTAL_BASIN_IDS = ['creff', 'loc', 'b4', 'b3', 'b2', 'b1'];
+const CARNAC_BASIN_IDS = ['b4', 'b3', 'b2', 'b1'];
+let totalScope = 'global'; // 'global' | 'carnac' // Préparation volontairement exclue
 
 function renderTotal(){
   const wrap = document.getElementById('totalWrap');
   if(!wrap) return;
+  const ids = totalScope === 'carnac' ? CARNAC_BASIN_IDS : TOTAL_BASIN_IDS;
+  const scopeTitle = totalScope === 'carnac' ? 'Total Froid Carnac — Bassins 1 à 4' : 'Total Froid — Le Creff + Loc + Bassins 1 à 4';
+  const scopeSub = totalScope === 'carnac' ? 'Cumul des Bassins 1 à 4' : 'Cumul de Le Creff, Loc et des Bassins 1 à 4';
 
   const buckets = { recent:{}, aged:{} };  // key "nom||unité" -> { total, byBasin:{ id:{ amount, cages:[] } } }
   const perBasin = {};                     // id -> { count, recent:{key:qty}, aged:{key:qty}, all:{key:qty} }
   let undated = 0, totalCages = 0;
 
-  TOTAL_BASIN_IDS.forEach(id => {
+  ids.forEach(id => {
     const pb = perBasin[id] = { count:0, recent:{}, aged:{}, all:{} };
     basins[id].state.flat().forEach(cage => {
       if(!cage || cage.blocked || cage.spacer) return;
@@ -1964,7 +1984,7 @@ function renderTotal(){
       : `<table class="summary-table"><tbody>
           ${keys.map(k => {
             const [name, unit] = k.split('||');
-            const detail = TOTAL_BASIN_IDS.filter(id => data[k].byBasin[id]).map(id => {
+            const detail = ids.filter(id => data[k].byBasin[id]).map(id => {
               const d = data[k].byBasin[id];
               return `<span class="bd-name">${escapeHtml(BASIN_LABELS[id])}</span> ${fmtQty(d.amount, unit)} <span class="bd-cages">(${d.cages.map(escapeHtml).join(', ')})</span>`;
             }).join('<br>');
@@ -1980,7 +2000,7 @@ function renderTotal(){
   Object.keys(buckets.recent).forEach(k => { allRecent[k] = buckets.recent[k].total; allBoth[k] = (allBoth[k]||0) + buckets.recent[k].total; });
   Object.keys(buckets.aged).forEach(k => { allAged[k] = buckets.aged[k].total; allBoth[k] = (allBoth[k]||0) + buckets.aged[k].total; });
 
-  const basinRows = TOTAL_BASIN_IDS.map(id => {
+  const basinRows = ids.map(id => {
     const pb = perBasin[id];
     return `<tr>
       <td>${escapeHtml(BASIN_LABELS[id])}</td>
@@ -1992,8 +2012,12 @@ function renderTotal(){
   }).join('');
 
   wrap.innerHTML = `
-    <h2 class="summary-title">Total Froid — Loc + Bassins 1 à 4</h2>
-    <p class="summary-subtitle">Cumul de Loc et des Bassins 1 à 4, référence par référence, avec le détail par bassin et les cages concernées</p>
+    <div class="total-scope">
+      <button type="button" class="scope-btn${totalScope==='global'?' active':''}" data-scope="global">Total Froid</button>
+      <button type="button" class="scope-btn${totalScope==='carnac'?' active':''}" data-scope="carnac">Total Froid Carnac</button>
+    </div>
+    <h2 class="summary-title">${scopeTitle}</h2>
+    <p class="summary-subtitle">${scopeSub}, référence par référence, avec le détail par bassin et les cages concernées</p>
     <div class="summary-grid">
       ${blockHtml('recent', 'Déposées il y a ' + purifLabel('recent'), buckets.recent)}
       ${blockHtml('aged', 'Déposées il y a ' + purifLabel('aged'), buckets.aged)}
@@ -2014,8 +2038,9 @@ function renderTotal(){
 
   if(activeTab === 'total'){
     document.getElementById('statNum').innerHTML = `${totalCages}`;
-    document.querySelector('.stat .label').textContent = 'cages (Loc + bassins 1 à 4)';
+    document.querySelector('.stat .label').textContent = (totalScope === 'carnac' ? 'cages (Carnac : bassins 1 à 4)' : 'cages (Le Creff + Loc + bassins 1 à 4)');
   }
+  wrap.querySelectorAll('.scope-btn').forEach(b => b.addEventListener('click', () => { totalScope = b.dataset.scope; renderTotal(); }));
 }
 
 function renderSummary(){
@@ -2454,7 +2479,7 @@ function moveRectCageToGrid(index, toBasinId, row, col){
 /* ---------------- Tabs ---------------- */
 let activeTab = 'b3';
 let lastGridSubTab = 'b3';
-const GRID_TAB_IDS = ['loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
+const GRID_TAB_IDS = ['creff', 'loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
 
 function switchSubTab(basinId){
   activeTab = basinId;
@@ -2495,7 +2520,7 @@ function switchTab(tab){
     renderSummary();
   } else if(tab === 'total'){
     activeTab = 'total';
-    document.getElementById('footerHint').textContent = "TOTAL DE LOC + BASSINS 1 À 4 · MIS À JOUR EN DIRECT · PRÉPARATION NON COMPTÉE";
+    document.getElementById('footerHint').textContent = "TOTAL FROID (LE CREFF + LOC + BASSINS 1 À 4) OU CARNAC (BASSINS 1 À 4) · MIS À JOUR EN DIRECT · PRÉPARATION NON COMPTÉE";
     renderTotal();
   } else {
     document.getElementById('footerHint').textContent = "JOURNAL EN LECTURE SEULE · GROUPÉ PAR JOUR, LE PLUS RÉCENT EN PREMIER";
@@ -2878,7 +2903,7 @@ document.getElementById('importBackupFile').addEventListener('change', (e) => {
 });
 
 /* ---------- Recherche de cage : saute au bon bassin et la sélectionne ---------- */
-const SEARCH_BASIN_IDS = ['loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
+const SEARCH_BASIN_IDS = ['creff', 'loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
 function findCages(query){
   const q = query.trim().toLowerCase();
   if(!q) return [];
