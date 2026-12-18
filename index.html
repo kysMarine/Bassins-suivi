@@ -1915,7 +1915,7 @@ function fmtTotals(data){
   return parts.join(' · ') || '—';
 }
 
-const TOTAL_BASIN_IDS = ['b4', 'b3', 'b2', 'b1']; // Préparation volontairement exclue
+const TOTAL_BASIN_IDS = ['loc', 'b4', 'b3', 'b2', 'b1']; // Préparation volontairement exclue
 
 function renderTotal(){
   const wrap = document.getElementById('totalWrap');
@@ -1984,8 +1984,8 @@ function renderTotal(){
   }).join('');
 
   wrap.innerHTML = `
-    <h2 class="summary-title">Total Froid — Bassins 1 à 4</h2>
-    <p class="summary-subtitle">Cumul des 4 bassins, référence par référence, avec le détail par bassin et les cages concernées</p>
+    <h2 class="summary-title">Total Froid — Loc + Bassins 1 à 4</h2>
+    <p class="summary-subtitle">Cumul de Loc et des Bassins 1 à 4, référence par référence, avec le détail par bassin et les cages concernées</p>
     <div class="summary-grid">
       ${blockHtml('recent', 'Déposées il y a ' + purifLabel('recent'), buckets.recent)}
       ${blockHtml('aged', 'Déposées il y a ' + purifLabel('aged'), buckets.aged)}
@@ -2006,7 +2006,7 @@ function renderTotal(){
 
   if(activeTab === 'total'){
     document.getElementById('statNum').innerHTML = `${totalCages}`;
-    document.querySelector('.stat .label').textContent = 'cages (bassins 1 à 4)';
+    document.querySelector('.stat .label').textContent = 'cages (Loc + bassins 1 à 4)';
   }
 }
 
@@ -2487,7 +2487,7 @@ function switchTab(tab){
     renderSummary();
   } else if(tab === 'total'){
     activeTab = 'total';
-    document.getElementById('footerHint').textContent = "TOTAL DES BASSINS 1 À 4 · MIS À JOUR EN DIRECT · PRÉPARATION NON COMPTÉE";
+    document.getElementById('footerHint').textContent = "TOTAL DE LOC + BASSINS 1 À 4 · MIS À JOUR EN DIRECT · PRÉPARATION NON COMPTÉE";
     renderTotal();
   } else {
     document.getElementById('footerHint').textContent = "JOURNAL EN LECTURE SEULE · GROUPÉ PAR JOUR, LE PLUS RÉCENT EN PREMIER";
