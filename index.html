@@ -40,7 +40,8 @@
     gap:16px;
     border-bottom:1px solid var(--line);
   }
-  .cage-search{ position:relative; flex:0 1 320px; margin-left:auto; margin-right:auto; align-self:center; }
+  .search-pair{ display:flex; gap:8px; flex:0 1 600px; margin-left:auto; margin-right:auto; align-self:center; flex-wrap:wrap; }
+  .cage-search{ position:relative; flex:1 1 200px; align-self:center; min-width:0; }
   .cage-search input{
     width:100%;
     background: rgba(241,236,221,0.06);
@@ -255,6 +256,8 @@
     overflow:hidden;
   }
   @media (max-width: 720px){
+    .search-pair{ flex:1 1 100%; flex-direction:column; flex-wrap:nowrap; margin:0; width:100%; }
+    .cage-search{ flex:none; width:100%; }
     .basin-rect{ aspect-ratio: 1.1 / 1; min-height: 520px; }
   }
   .rect-hint{
@@ -1141,9 +1144,15 @@
     <p class="eyebrow">KYS Marine · Bassins</p>
     <h1>Plan des cages</h1>
   </div>
+  <div class="search-pair">
   <div class="cage-search" id="cageSearch">
     <input type="search" id="cageSearchInput" placeholder="🔍 Rechercher une cage…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <div class="cage-search-results" id="cageSearchResults"></div>
+  </div>
+  <div class="cage-search" id="refSearch">
+    <input type="search" id="refSearchInput" placeholder="🔍 Rechercher une référence (F3…)" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <div class="cage-search-results" id="refSearchResults"></div>
+  </div>
   </div>
   <div class="header-settings">
     <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
@@ -2989,6 +2998,62 @@ cageSearchResults.addEventListener('click', (e) => {
   if(btn && window.__lastSearch) goToCage(window.__lastSearch[parseInt(btn.dataset.i, 10)]);
 });
 document.addEventListener('click', (e) => { if(!e.target.closest('#cageSearch')) closeCageSearchResults(); });
+
+/* ---------- Recherche par référence : toutes les cages contenant par ex. "F3" ---------- */
+function findRefs(query){
+  const q = query.trim().toLowerCase();
+  if(!q) return [];
+  const out = [];
+  const rank = (name) => {
+    name = String(name || '').trim().toLowerCase();
+    if(!name) return -1;
+    const first = name.split(/\s+/)[0];
+    return name === q ? 0 : first === q ? 1 : name.startsWith(q) ? 2 : name.includes(q) ? 3 : -1;
+  };
+  const test = (cage, base) => {
+    let best = -1, matched = [];
+    (cage.refs || []).forEach(r => { const k = rank(r.name); if(k >= 0){ matched.push(r); if(best < 0 || k < best) best = k; } });
+    if(best >= 0) out.push(Object.assign({ cage, rank:best, matched }, base));
+  };
+  SEARCH_BASIN_IDS.forEach(bid => {
+    basins[bid].state.forEach((row, r) => row.forEach((cage, c) => {
+      if(!cage || cage.blocked || cage.spacer) return;
+      test(cage, { kind:'grid', basinId:bid, row:r, col:c });
+    }));
+  });
+  stateRect.forEach((cage, i) => test(cage, { kind:'rect', index:i }));
+  return out.map((x, i) => [x, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0]).slice(0, 60);
+}
+const refSearchInput = document.getElementById('refSearchInput');
+const refSearchResults = document.getElementById('refSearchResults');
+function closeRefSearchResults(){ refSearchResults.classList.remove('open'); }
+function renderRefSearchResults(){
+  const q = refSearchInput.value.trim();
+  if(!q){ closeRefSearchResults(); return; }
+  const found = findRefs(q);
+  window.__lastRefSearch = found;
+  if(found.length === 0){
+    refSearchResults.innerHTML = `<div class="sr-empty">Aucune cage avec la référence « ${escapeHtml(q)} »</div>`;
+  } else {
+    refSearchResults.innerHTML = `<div class="sr-empty" style="font-style:normal;">${found.length} cage${found.length > 1 ? 's' : ''} trouvée${found.length > 1 ? 's' : ''}</div>` + found.map((res, i) => {
+      const label = res.kind === 'grid' ? BASIN_LABELS[res.basinId] : BASIN_LABELS.rect;
+      const refs = res.matched.map(r => `${escapeHtml(r.name)} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
+      return `<button type="button" data-i="${i}"><span class="sr-basin">${escapeHtml(label)}</span><span class="sr-id">${escapeHtml(res.cage.id)}</span><span class="sr-refs">${refs}</span></button>`;
+    }).join('');
+  }
+  refSearchResults.classList.add('open');
+}
+refSearchInput.addEventListener('input', renderRefSearchResults);
+refSearchInput.addEventListener('focus', renderRefSearchResults);
+refSearchInput.addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){ e.preventDefault(); renderRefSearchResults(); }
+  else if(e.key === 'Escape'){ closeRefSearchResults(); refSearchInput.blur(); }
+});
+refSearchResults.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-i]');
+  if(btn && window.__lastRefSearch){ const res = window.__lastRefSearch[parseInt(btn.dataset.i, 10)]; closeRefSearchResults(); goToCage(res); }
+});
+document.addEventListener('click', (e) => { if(!e.target.closest('#refSearch')) closeRefSearchResults(); });
 
 function renderAllViews(){
   BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
