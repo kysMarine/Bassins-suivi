@@ -1915,6 +1915,14 @@ function fmtTotals(data){
   return parts.join(' · ') || '—';
 }
 
+// Regroupe les références par leur 1er mot : "F2 monbrun" et "F2" -> "F2" (casse ignorée)
+const _refGroupCase = {};
+function refGroupName(name){
+  const first = String(name || '').trim().split(/\s+/)[0] || '';
+  const low = first.toLowerCase();
+  if(!(low in _refGroupCase)) _refGroupCase[low] = first;
+  return _refGroupCase[low];
+}
 const TOTAL_BASIN_IDS = ['loc', 'b4', 'b3', 'b2', 'b1']; // Préparation volontairement exclue
 
 function renderTotal(){
@@ -1934,7 +1942,7 @@ function renderTotal(){
       const bucketName = dateAgeClass(cage.date) === 'recent' ? 'recent' : 'aged';
       (cage.refs || []).forEach(r => {
         if(!r.name) return;
-        const key = r.name + '||' + r.unit;
+        const key = refGroupName(r.name) + '||' + r.unit;
         const qty = refTotal(r);
         const b = buckets[bucketName];
         if(!b[key]) b[key] = { total:0, byBasin:{} };
@@ -2021,7 +2029,7 @@ function renderSummary(){
       const bucket = dateAgeClass(cage.date) === 'recent' ? recent : aged;
       cage.refs.forEach(r => {
         if(!r.name) return;
-        const key = r.name + '||' + r.unit;
+        const key = refGroupName(r.name) + '||' + r.unit;
         bucket[key] = (bucket[key] || 0) + refTotal(r);
       });
     });
