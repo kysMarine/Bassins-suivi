@@ -295,7 +295,9 @@
     word-break: break-word;
   }
   .rect-cage:hover{ background: rgba(241,236,221,0.1); }
+  .tab-btn.drop-hover{ border-color: var(--coral); color: var(--coral); background: rgba(210,105,74,0.12); }
   .rect-cage.dragging-live{
+    pointer-events:none;
     z-index: 40;
     box-shadow: 0 10px 26px rgba(0,0,0,0.45);
     border-color: var(--tide);
@@ -2191,26 +2193,36 @@ function onPointerMove(e){
       targetCell.classList.add('drop-target');
     }
 
-    // Survol d'un onglet de bassin pendant le glissement : on y bascule après un court délai
-    const tabBtn = under ? under.closest('.subtab-btn[data-basin]') : null;
-    const hoverId = tabBtn && tabBtn.dataset.basin !== activeTab ? tabBtn.dataset.basin : null;
-    if(hoverId !== tabHoverId){
-      clearTabHover();
-      if(hoverId){
-        tabHoverId = hoverId;
-        tabBtn.classList.add('drop-hover');
-        tabHoverTimer = setTimeout(() => { switchSubTab(hoverId); clearTabHover(); }, 450);
-      }
-    }
+    dragTabHover(under);
   }
 }
 
+/* Survol d'un onglet pendant un glissement : on y bascule après un court délai.
+   Depuis le Bassin Plage, survoler « Bassin Froid » ouvre les bassins froids. */
 let tabHoverId = null, tabHoverTimer = null;
+function dragTabHover(under){
+  let key = null, btn = null, action = null;
+  const sub = under ? under.closest('.subtab-btn[data-basin]') : null;
+  const top = under ? under.closest('#tabBtnFroid') : null;
+  if(sub && activeTab !== 'rect' && sub.dataset.basin !== activeTab){
+    key = sub.dataset.basin; btn = sub; action = () => switchSubTab(key);
+  } else if(top && activeTab === 'rect'){
+    key = 'froid'; btn = top; action = () => switchTab('froid');
+  }
+  if(key !== tabHoverId){
+    clearTabHover();
+    if(key){
+      tabHoverId = key;
+      btn.classList.add('drop-hover');
+      tabHoverTimer = setTimeout(() => { action(); clearTabHover(); }, 450);
+    }
+  }
+}
 function clearTabHover(){
   clearTimeout(tabHoverTimer);
   tabHoverTimer = null;
   tabHoverId = null;
-  document.querySelectorAll('.subtab-btn.drop-hover').forEach(b => b.classList.remove('drop-hover'));
+  document.querySelectorAll('.drop-hover').forEach(b => b.classList.remove('drop-hover'));
 }
 
 function onPointerUp(e){
@@ -2335,15 +2347,39 @@ function onRectPointerMove(e){
     rectDragState.el.classList.add('dragging-live');
   }
   if(rectDragState.moved){
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const overRect = activeTab === 'rect' && !!under && (under === rectEl || rectEl.contains(under));
     const bounds = rectEl.getBoundingClientRect();
-    let x = ((e.clientX - bounds.left) / bounds.width) * 100;
-    let y = ((e.clientY - bounds.top) / bounds.height) * 100;
-    x = Math.min(97, Math.max(3, x));
-    y = Math.min(95, Math.max(5, y));
-    rectDragState.el.style.left = x + '%';
-    rectDragState.el.style.top = y + '%';
-    rectDragState.lastX = x;
-    rectDragState.lastY = y;
+    if(bounds.width > 0){
+      let x = ((e.clientX - bounds.left) / bounds.width) * 100;
+      let y = ((e.clientY - bounds.top) / bounds.height) * 100;
+      x = Math.min(97, Math.max(3, x));
+      y = Math.min(95, Math.max(5, y));
+      if(overRect){
+        rectDragState.el.style.left = x + '%';
+        rectDragState.el.style.top = y + '%';
+        rectDragState.lastX = x;
+        rectDragState.lastY = y;
+      }
+    }
+    rectDragState.overRect = overRect;
+
+    // En dehors du bassin : étiquette qui suit le doigt + surbrillance de la case visée
+    const cage = stateRect[rectDragState.index];
+    if(overRect){
+      ghost.style.display = 'none';
+    } else {
+      ghost.style.display = 'block';
+      ghost.innerHTML = `<strong style="color:var(--tide)">${escapeHtml(cage.id)}</strong> — vers un bassin froid…`;
+      ghost.style.left = (e.clientX + 14) + 'px';
+      ghost.style.top = (e.clientY + 14) + 'px';
+    }
+    const targetCell = under ? under.closest('.cell') : null;
+    document.querySelectorAll('.cell.drop-target').forEach(c => c.classList.remove('drop-target'));
+    if(targetCell && !targetCell.classList.contains('spacer') && !targetCell.classList.contains('blocked')){
+      targetCell.classList.add('drop-target');
+    }
+    dragTabHover(under);
   }
 }
 
@@ -2355,13 +2391,56 @@ function onRectPointerUp(e){
   rectDragState.el.classList.remove('dragging-live');
   if(wasMoved){
     suppressNextClick = true;
-    stateRect[index].x = rectDragState.lastX;
-    stateRect[index].y = rectDragState.lastY;
-    saveStateRect();
-    renderRect();
-    logHistory(BASIN_LABELS.rect, stateRect[index].id, 'moved', cageDetailParts(stateRect[index], null));
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const targetCell = under ? under.closest('.cell') : null;
+    const targetGrid = targetCell ? targetCell.closest('.grid') : null;
+    const toCfg = targetGrid ? BASIN_CONFIGS.find(cfg => basins[cfg.id].gridEl === targetGrid) : null;
+    clearTabHover();
+    ghost.style.display = 'none';
+    document.querySelectorAll('.cell.drop-target').forEach(c => c.classList.remove('drop-target'));
+
+    if(toCfg && !targetCell.classList.contains('spacer') && !targetCell.classList.contains('blocked')){
+      moveRectCageToGrid(index, toCfg.id, parseInt(targetCell.dataset.row, 10), parseInt(targetCell.dataset.col, 10));
+    } else if(rectDragState.overRect && rectDragState.lastX !== undefined){
+      stateRect[index].x = rectDragState.lastX;
+      stateRect[index].y = rectDragState.lastY;
+      saveStateRect();
+      renderRect();
+      logHistory(BASIN_LABELS.rect, stateRect[index].id, 'moved', cageDetailParts(stateRect[index], null));
+    } else {
+      renderRect(); // lâché ailleurs : la cage reste à sa place d'origine
+    }
   }
   rectDragState = null;
+}
+
+/* Cage du Bassin Plage -> case d'un bassin froid (échange si la case est occupée) */
+function moveRectCageToGrid(index, toBasinId, row, col){
+  const rectCage = stateRect[index];
+  const toState = basins[toBasinId].state;
+  const existing = toState[row][col];
+  const gridCage = JSON.parse(JSON.stringify(rectCage));
+  delete gridCage.x; delete gridCage.y; delete gridCage.page;
+  const note = (text) => ({ text, changed:true });
+  if(existing && !existing.blocked && !existing.spacer){
+    // échange : la cage du bassin froid prend la place de l'autre sur le Bassin Plage
+    const back = JSON.parse(JSON.stringify(existing));
+    back.x = rectCage.x; back.y = rectCage.y; back.page = rectCage.page || 0;
+    stateRect[index] = back;
+    logHistory(BASIN_LABELS.rect, back.id, 'moved', [note(`${BASIN_LABELS[toBasinId]} → ${BASIN_LABELS.rect}`), ...cageDetailParts(back, null)]);
+  } else {
+    stateRect.splice(index, 1);
+  }
+  toState[row][col] = gridCage;
+  saveGridState(toBasinId);
+  saveStateRect();
+  renderGrid(toBasinId);
+  renderRect();
+  logHistory(BASIN_LABELS[toBasinId], gridCage.id, 'moved', [note(`${BASIN_LABELS.rect} → ${BASIN_LABELS[toBasinId]}`), ...cageDetailParts(gridCage, null)]);
+  requestAnimationFrame(() => {
+    const el = basins[toBasinId].gridEl.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
+    el && el.classList.add('just-dropped');
+  });
 }
 
 /* ---------------- Tabs ---------------- */
