@@ -1160,11 +1160,22 @@
 
 <div class="tab-panel active" id="tabFroid">
   <div class="subtabs">
+    <button class="subtab-btn" id="subtabBtnLOC" data-basin="loc" type="button">Loc</button>
     <button class="subtab-btn" id="subtabBtnB4" data-basin="b4" type="button">Bassin 4</button>
     <button class="subtab-btn active" id="subtabBtnB3" data-basin="b3" type="button">Bassin 3</button>
     <button class="subtab-btn" id="subtabBtnB2" data-basin="b2" type="button">Bassin 2</button>
     <button class="subtab-btn" id="subtabBtnB1" data-basin="b1" type="button">Bassin 1</button>
     <button class="subtab-btn" id="subtabBtnPRE" data-basin="pre" type="button">Préparation</button>
+  </div>
+
+  <div class="subtab-panel" id="subtabLOC">
+    <div class="basin-wrap">
+      <div class="wave"></div>
+      <div class="basin">
+        <div class="grid" id="gridLOC"></div>
+      </div>
+      <div class="wave bottom"></div>
+    </div>
   </div>
 
   <div class="subtab-panel" id="subtabPRE">
@@ -1372,6 +1383,7 @@ const N = 16;
 
 const BASIN_CONFIGS = [
   { id:'pre', legacyKey:'kysBasinCages_pre_v1', legacy:false },
+  { id:'loc', legacyKey:'kysBasinCages_loc_v1', legacy:false },
   { id:'b4', legacyKey:'kysBasinCages_b4_v1', legacy:false },
   { id:'b3', legacyKey:'kysBasinCages_b3_v1', legacy:false },
   { id:'b2', legacyKey:'kysBasinCages_b2_v1', legacy:false },
@@ -1747,7 +1759,7 @@ function fmtQty(n, unit){
   return unit === 'kg' ? `${val} Kg` : `${val} p`;
 }
 
-const BASIN_LABELS = { pre:'Préparation', b4:'Bassin 4', b3:'Bassin 3', b2:'Bassin 2', b1:'Bassin 1', rect:'Bassin Plage' };
+const BASIN_LABELS = { loc:'Loc', pre:'Préparation', b4:'Bassin 4', b3:'Bassin 3', b2:'Bassin 2', b1:'Bassin 1', rect:'Bassin Plage' };
 
 /* ---------------- Historique (journal des ajouts/modifs/suppressions/déplacements) ---------------- */
 const ACTION_LABELS = {
@@ -1835,7 +1847,7 @@ function renderHistory(){
   if(clearBtn) clearBtn.classList.toggle('visible', !!historyCageFilter);
   if(filterLabel) filterLabel.textContent = historyCageFilter ? `Filtré sur la cage « ${historyCageFilter} »` : '';
 
-  const froidBasins = [BASIN_LABELS.pre, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1];
+  const froidBasins = [BASIN_LABELS.loc, BASIN_LABELS.pre, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1];
   let filtered = historyEntries.filter((entry) =>
     historyFilter === 'froid' ? froidBasins.includes(entry.basin) : entry.basin === BASIN_LABELS.rect
   );
@@ -2355,7 +2367,7 @@ function onRectPointerUp(e){
 /* ---------------- Tabs ---------------- */
 let activeTab = 'b3';
 let lastGridSubTab = 'b3';
-const GRID_TAB_IDS = ['b4', 'b3', 'b2', 'b1', 'pre'];
+const GRID_TAB_IDS = ['loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
 
 function switchSubTab(basinId){
   activeTab = basinId;
@@ -2779,7 +2791,7 @@ document.getElementById('importBackupFile').addEventListener('change', (e) => {
 });
 
 /* ---------- Recherche de cage : saute au bon bassin et la sélectionne ---------- */
-const SEARCH_BASIN_IDS = ['b4', 'b3', 'b2', 'b1', 'pre'];
+const SEARCH_BASIN_IDS = ['loc', 'b4', 'b3', 'b2', 'b1', 'pre'];
 function findCages(query){
   const q = query.trim().toLowerCase();
   if(!q) return [];
