@@ -591,6 +591,25 @@
     padding: 20px;
   }
   .overlay.open{ display:flex; }
+  .cross-mark{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:6; }
+  .cross-mark line{ stroke:#E0301E; stroke-width:9; stroke-linecap:round; vector-effect:non-scaling-stroke; filter:drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+  .panel.wide{ max-width: 860px; }
+  .dates-scope{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 14px; }
+  .dates-scroll{ overflow-x:auto; }
+  .dates-table{ width:100%; border-collapse:collapse; min-width:560px; font-size:13px; }
+  .dates-table th{ text-align:left; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--shell); padding:8px 10px; border-bottom:1px solid rgba(241,236,221,0.2); position:sticky; top:0; background:var(--deep); white-space:nowrap; }
+  .dates-table th.sortable{ cursor:pointer; color:var(--tide); }
+  .dates-table td{ padding:9px 10px; border-bottom:1px solid rgba(241,236,221,0.08); vertical-align:middle; }
+  .dates-table tr.dt-row{ cursor:pointer; }
+  .dates-table tr.dt-row:hover{ background:rgba(199,154,75,0.1); }
+  .dates-table tr.crossed td{ background:rgba(224,48,30,0.12); }
+  .dates-table tr.crossed .dt-idtxt{ text-decoration:line-through; text-decoration-color:#E0301E; text-decoration-thickness:2px; }
+  .dates-table .dt-basin-sm{ display:none; }
+  .dates-table .dt-id{ font-weight:700; }
+  .dates-table .dt-basin{ color:var(--tide); white-space:nowrap; }
+  .dates-table .dt-date{ white-space:nowrap; }
+  .dates-table input[type=checkbox]{ width:22px; height:22px; accent-color:#E0301E; cursor:pointer; }
+  .dates-count{ color:var(--shell); font-size:12px; margin:0 0 8px; }
   .panel{
     width:100%;
     max-width: 420px;
@@ -1134,6 +1153,15 @@
     font-weight:600;
     font-style:normal;
   }
+  @media (max-width: 720px){
+    .dates-table{ min-width:0; font-size:12px; }
+    .dates-table th{ padding:7px 3px; font-size:10px; letter-spacing:0; }
+    .dates-table td{ padding:7px 3px; }
+    .dates-table .y20{ display:none; }
+    .dates-table input[type=checkbox]{ width:20px; height:20px; }
+    .dates-table th:nth-child(4), .dates-table td.dt-basin{ display:none; }
+    .dates-table .dt-basin-sm{ display:block; color:var(--tide); font-weight:400; font-size:11px; }
+  }
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -1157,6 +1185,7 @@
   </div>
   <div class="header-settings">
     <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
+    <button class="settings-link" id="datesBtn" type="button">📅 Trier par date</button>
     <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac · Temps purif</button>
     <button class="settings-link" id="clearRectBtn" type="button" style="display:none;">🗑 Tout effacer</button>
     <div class="stat">
@@ -1368,6 +1397,19 @@
       <button class="btn btn-cancel" id="commentCloseBtn" type="button">Fermer</button>
       <button class="btn btn-save" id="commentEditBtn" type="button">Modifier</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="datesOverlay">
+  <div class="panel wide">
+    <h2>Cages triées par date</h2>
+    <div class="dates-scope" id="datesScope"></div>
+    <p class="dates-count" id="datesCount"></p>
+    <div class="dates-scroll"><table class="dates-table"><thead><tr>
+      <th title="Cocher pour barrer la cage d'une grande croix rouge dans le bassin">Bloquer</th>
+      <th class="sortable" id="datesSortTh">Date ▲</th><th>Cage</th><th>Bassin</th><th>Références</th>
+    </tr></thead><tbody id="datesBody"></tbody></table></div>
+    <div class="panel-actions"><button class="btn btn-cancel" id="datesCloseBtn" type="button">Fermer</button></div>
   </div>
 </div>
 
@@ -1620,6 +1662,7 @@ function cageCardHTML(cage, showCommentText){
     </div>
     ${cage.comment && showCommentText ? `<div class="cage-comment">${escapeHtml(cage.comment)}</div>` : ''}
     ${cage.date ? `<div class="cage-date ${dateAgeClass(cage.date)}">${fmtDate(cage.date)}</div>` : ''}
+    ${cage.crossed ? '<svg class="cross-mark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="6" y1="6" x2="94" y2="94"/><line x1="94" y1="6" x2="6" y2="94"/></svg>' : ''}
   `;
 }
 
@@ -2800,6 +2843,7 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   if(editingTarget.type === 'grid'){
     const oldCage = basins[editingTarget.basinId].state[editingTarget.row][editingTarget.col];
     const wasOccupied = !!(oldCage && !oldCage.blocked);
+    if(wasOccupied && oldCage.crossed) cageData.crossed = true;
     basins[editingTarget.basinId].state[editingTarget.row][editingTarget.col] = cageData;
     saveGridState(editingTarget.basinId);
     renderGrid(editingTarget.basinId);
@@ -2816,6 +2860,7 @@ document.getElementById('saveBtn').addEventListener('click', () => {
       cageData.x = existing.x;
       cageData.y = existing.y;
       cageData.page = existing.page || 0;
+      if(existing.crossed) cageData.crossed = true;
       stateRect[editingTarget.index] = cageData;
       logHistory(BASIN_LABELS.rect, id, 'edited', cageDetailParts(cageData, existing));
     }
@@ -3056,9 +3101,78 @@ refSearchResults.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => { if(!e.target.closest('#refSearch')) closeRefSearchResults(); });
 
+/* ---------- Tri par date : tableau + cages « bloquées » (grande croix rouge) ---------- */
+const DATES_SCOPES = {
+  all:   { label:'Tous les bassins', ids:['creff','loc','b4','b3','b2','b1','pre','riantec'] },
+  carnac:{ label:'Carnac (1 à 4)',    ids:['b4','b3','b2','b1'] },
+  loc:   { label:'Loc',               ids:['loc'] },
+  creff: { label:'Le Creff',          ids:['creff'] }
+};
+let datesScope = 'all', datesAsc = true;
+function fmtDateFull(iso){ if(!iso) return '—'; const [y,m,d] = iso.split('-'); return `${d}/${m}/<span class="y20">${y.slice(0,2)}</span>${y.slice(2)}`; }
+function renderDatesTable(){
+  const scopeEl = document.getElementById('datesScope');
+  scopeEl.innerHTML = Object.keys(DATES_SCOPES).map(k => `<button type="button" class="scope-btn${k===datesScope?' active':''}" data-scope="${k}">${DATES_SCOPES[k].label}</button>`).join('');
+  const rows = [];
+  DATES_SCOPES[datesScope].ids.forEach((bid, bi) => {
+    basins[bid].state.forEach((row, r) => row.forEach((cage, c) => {
+      if(!cage || cage.blocked || cage.spacer) return;
+      rows.push({ basinId:bid, bi, row:r, col:c, cage });
+    }));
+  });
+  rows.sort((a, b) => {
+    const da = a.cage.date || '', db_ = b.cage.date || '';
+    if(!da && db_) return 1;
+    if(da && !db_) return -1;
+    if(da !== db_) return datesAsc ? (da < db_ ? -1 : 1) : (da < db_ ? 1 : -1);
+    return a.bi - b.bi || String(a.cage.id).localeCompare(String(b.cage.id), 'fr', { numeric:true });
+  });
+  window.__datesRows = rows;
+  document.getElementById('datesSortTh').textContent = datesAsc ? 'Date ▲' : 'Date ▼';
+  const nCross = rows.filter(x => x.cage.crossed).length;
+  document.getElementById('datesCount').textContent = `${rows.length} cage${rows.length > 1 ? 's' : ''}` + (nCross ? ` · ${nCross} bloquée${nCross > 1 ? 's' : ''}` : '') + ' · toucher une ligne pour aller à la cage';
+  document.getElementById('datesBody').innerHTML = rows.length ? rows.map((x, i) => {
+    const refs = (x.cage.refs || []).filter(r => r.name).map(r => `${escapeHtml(r.name)} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
+    return `<tr class="dt-row${x.cage.crossed ? ' crossed' : ''}" data-i="${i}">
+      <td><input type="checkbox" class="dt-check" data-i="${i}"${x.cage.crossed ? ' checked' : ''} aria-label="Bloquer la cage ${escapeHtml(x.cage.id)}"></td>
+      <td class="dt-date">${fmtDateFull(x.cage.date)}</td>
+      <td class="dt-id"><span class="dt-idtxt">${escapeHtml(x.cage.id)}</span><span class="dt-basin-sm">${escapeHtml(BASIN_LABELS[x.basinId])}</span></td>
+      <td class="dt-basin">${escapeHtml(BASIN_LABELS[x.basinId])}</td>
+      <td>${refs}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" style="color:var(--shell);font-style:italic;padding:16px;">Aucune cage dans cette sélection</td></tr>';
+}
+function openDates(){ renderDatesTable(); document.getElementById('datesOverlay').classList.add('open'); }
+function closeDates(){ document.getElementById('datesOverlay').classList.remove('open'); }
+function toggleCrossed(x, on){
+  const cage = basins[x.basinId].state[x.row][x.col];
+  if(!cage) return;
+  if(on) cage.crossed = true; else delete cage.crossed;
+  saveGridState(x.basinId);
+  renderGrid(x.basinId);
+  logHistory(BASIN_LABELS[x.basinId], cage.id, 'edited', [{ text: on ? '❌ Cage bloquée (croix rouge)' : 'Croix rouge retirée', changed:true }]);
+}
+document.getElementById('datesBtn').addEventListener('click', openDates);
+document.getElementById('datesCloseBtn').addEventListener('click', closeDates);
+document.getElementById('datesOverlay').addEventListener('click', (e) => { if(e.target.id === 'datesOverlay') closeDates(); });
+document.getElementById('datesScope').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-scope]'); if(!b) return;
+  datesScope = b.dataset.scope; renderDatesTable();
+});
+document.getElementById('datesSortTh').addEventListener('click', () => { datesAsc = !datesAsc; renderDatesTable(); });
+document.getElementById('datesBody').addEventListener('click', (e) => {
+  const chk = e.target.closest('.dt-check');
+  if(chk){ toggleCrossed(window.__datesRows[parseInt(chk.dataset.i, 10)], chk.checked); renderDatesTable(); return; }
+  const tr = e.target.closest('tr.dt-row'); if(!tr) return;
+  const x = window.__datesRows[parseInt(tr.dataset.i, 10)];
+  closeDates();
+  goToCage({ kind:'grid', basinId:x.basinId, row:x.row, col:x.col, cage:x.cage });
+});
+document.addEventListener('keydown', (e) => { if(e.key === 'Escape' && document.getElementById('datesOverlay').classList.contains('open')) closeDates(); });
+
 function renderAllViews(){
   BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
   renderRect();
+  if(document.getElementById('datesOverlay').classList.contains('open')) renderDatesTable();
   if(activeTab === 'total') renderTotal();
 }
 
