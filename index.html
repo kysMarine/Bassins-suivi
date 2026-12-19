@@ -592,7 +592,7 @@
   }
   .overlay.open{ display:flex; }
   .cross-mark{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:6; }
-  .cross-mark line{ stroke:#E0301E; stroke-width:9; stroke-linecap:round; vector-effect:non-scaling-stroke; filter:drop-shadow(0 0 2px rgba(0,0,0,.6)); }
+  .cross-mark line{ stroke:#C2493D; stroke-opacity:.8; stroke-width:3; stroke-linecap:round; vector-effect:non-scaling-stroke; }
   .panel.wide{ max-width: 860px; }
   .dates-scope{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 14px; }
   .dates-scroll{ overflow-x:auto; }
@@ -1184,8 +1184,8 @@
   </div>
   </div>
   <div class="header-settings">
-    <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
     <button class="settings-link" id="datesBtn" type="button">📅 Trier par date</button>
+    <button class="settings-link" id="freezeBtn" type="button">🔒 Figer ce bassin</button>
     <button class="settings-link" id="settingsBtn" type="button">⚙ Poids/bac · Temps purif</button>
     <button class="settings-link" id="clearRectBtn" type="button" style="display:none;">🗑 Tout effacer</button>
     <div class="stat">
@@ -1475,7 +1475,7 @@ const LEGACY_RECT_KEY = 'kysBasinRect_v1';
 const LEGACY_POIDS_KEY = 'kysDefaultPoidsBac_v1';
 
 // Emplacements pré-bloqués à la création d'un bassin (Bassin 4 : les 2 cases en bas à gauche)
-const DEFAULT_BLOCKED = { b4: [[2,0],[3,0]] };
+const DEFAULT_BLOCKED = { b4: [[2,0],[3,0]], creff: [[0,3],[3,0]] };
 
 function emptyGrid(basinId){
   const g = [0,1,2,3].map(() => new Array(4).fill(null));
@@ -1509,6 +1509,7 @@ BASIN_CONFIGS.forEach(cfg => {
 function saveGridState(basinId){
   db.collection(COLLECTION).doc(basinId).set({
     json: JSON.stringify(basins[basinId].state),
+    blocksInit: true,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
   }).catch((e) => console.warn('Écriture Firestore échouée (' + basinId + ') :', e.message));
 }
@@ -1519,6 +1520,17 @@ BASIN_CONFIGS.forEach(cfg => {
       try{
         basins[cfg.id].state = JSON.parse(snap.data().json);
       }catch(e){}
+      // Le Creff existait déjà avant ses 2 cases inutilisables : on les pose une seule fois
+      // (haut-droite et bas-gauche) si elles sont libres, puis on mémorise que c'est fait.
+      if(cfg.id === 'creff' && !snap.data().blocksInit){
+        const st = basins.creff.state;
+        if(st.length && st[0].length){
+          const lastC = st[0].length - 1, lastR = st.length - 1;
+          if(st[0][lastC] === null) st[0][lastC] = { blocked:true };
+          if(st[lastR][0] === null) st[lastR][0] = { blocked:true };
+        }
+        saveGridState('creff');
+      }
     } else {
       // nothing in Firestore yet — seed from this basin's own old localStorage key,
       // or (for the legacy target basin) the original single-basin key, else start empty
@@ -1668,6 +1680,10 @@ function cageCardHTML(cage, showCommentText){
 
 const BLOCKABLE_POSITIONS = { b3:[[0,0],[1,0]], b2:[[0,0],[1,0]], b1:[[0,0],[1,0]], b4:[[2,0],[3,0]] };
 function isBlockablePos(basinId, r, c){
+  if(basinId === 'creff'){ // haut-droite (1re ligne) et bas-gauche (dernière ligne)
+    const st = basins.creff.state;
+    return (r === 0 && c === st[0].length - 1) || (r === st.length - 1 && c === 0);
+  }
   return (BLOCKABLE_POSITIONS[basinId] || []).some(([br, bc]) => br === r && bc === c);
 }
 function isRowEmptyOrSpacer(row){
