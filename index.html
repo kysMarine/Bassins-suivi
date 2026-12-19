@@ -521,6 +521,20 @@
     color: var(--tide-dim);
     letter-spacing:.03em;
   }
+  .ref-date{ font-size:9.5px; font-weight:600; margin-left:3px; opacity:.95; }
+  .ref-date.recent{ color:#E8604A; }
+  .ref-date.aged{ color:#5FBF7A; }
+  .xfer-ref{ background:transparent; border:1px solid rgba(199,154,75,.5); color:var(--tide); border-radius:2px; padding:0 8px; cursor:pointer; font-size:15px; line-height:1; }
+  .xfer-ref:hover{ background:rgba(199,154,75,.18); }
+  .ref-own-date{ font-size:11px; color:var(--tide); margin:4px 0 0; }
+  .xfer-list{ max-height:220px; overflow-y:auto; border:1px solid rgba(241,236,221,.15); margin-top:8px; }
+  .xfer-list button{ display:flex; gap:10px; align-items:baseline; width:100%; text-align:left; background:transparent; border:0; border-bottom:1px solid rgba(241,236,221,.08); color:var(--foam); padding:9px 10px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .xfer-list button:hover, .xfer-list button.sel{ background:rgba(199,154,75,.2); }
+  .xfer-list .xb{ color:var(--tide); flex:none; min-width:84px; }
+  .xfer-list .xi{ font-weight:700; flex:none; }
+  .xfer-list .xd{ color:var(--tide); flex:none; }
+  .xfer-list .xr{ color:var(--shell); font-size:11px; }
+  .xfer-sum{ margin:12px 0 10px; padding:10px 12px; background:rgba(199,154,75,.12); border-left:3px solid var(--tide); font-size:13px; line-height:1.5; }
   .cage-date.recent{ color:#E8604A; }
   .cage-date.aged{ color:#5FBF7A; }
   .drag-handle{
@@ -1358,6 +1372,7 @@
       <div class="shape-options">
         <label class="check-opt"><input type="checkbox" id="optAnneau"> Anneau</label>
         <label class="check-opt"><input type="checkbox" id="optGrande"> Grande</label>
+        <label class="check-opt" title="Met une croix rouge sur la cage"><input type="checkbox" id="optCrossed"> Bloquer</label>
       </div>
     </div>
     <div class="field" style="margin-bottom:8px;">
@@ -1396,6 +1411,28 @@
     <div class="panel-actions">
       <button class="btn btn-cancel" id="commentCloseBtn" type="button">Fermer</button>
       <button class="btn btn-save" id="commentEditBtn" type="button">Modifier</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="transferOverlay">
+  <div class="panel">
+    <h2 id="xferTitle">Transférer une référence</h2>
+    <p class="hint" id="xferInfo"></p>
+    <div class="field">
+      <label id="xferQtyLabel">Quantité à transférer</label>
+      <input type="text" id="xferQty" inputmode="decimal">
+    </div>
+    <div class="field">
+      <label>Cage de destination</label>
+      <input type="text" id="xferSearch" placeholder="Numéro de la cage (ex : 12)" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="xfer-list" id="xferList" style="display:none"></div>
+    </div>
+    <div class="xfer-sum" id="xferSum" style="display:none"></div>
+    <p class="hint">Les modifications non enregistrées de la fiche seront perdues : enregistre-les avant si besoin.</p>
+    <div class="panel-actions">
+      <button class="btn btn-cancel" id="xferCancel" type="button">Annuler</button>
+      <button class="btn btn-save" id="xferOk" type="button" disabled>Transférer</button>
     </div>
   </div>
 </div>
@@ -1669,7 +1706,8 @@ function cageCardHTML(cage, showCommentText){
         } else {
           display = escapeHtml(r.qty || '0') + ' p';
         }
-        return `<div class="ref-line"><span class="ref-name">${escapeHtml(r.name)}</span><span>${display}</span></div>`;
+        const own = (r.date && r.date !== cage.date) ? ` <small class="ref-date ${dateAgeClass(r.date)}">${fmtDate(r.date)}</small>` : '';
+        return `<div class="ref-line"><span class="ref-name">${escapeHtml(r.name)}${own}</span><span>${display}</span></div>`;
       }).join('')}
     </div>
     ${cage.comment && showCommentText ? `<div class="cage-comment">${escapeHtml(cage.comment)}</div>` : ''}
@@ -1898,6 +1936,8 @@ function cageDetailParts(cage, oldCage){
     const changed = !!oldCage && oldCage.comment !== cage.comment;
     parts.push({ text: `"${cage.comment}"`, changed });
   }
+  if(cage.crossed) parts.push({ text: '❌ bloquée', changed: !!oldCage && !oldCage.crossed });
+  else if(oldCage && oldCage.crossed) parts.push({ text: 'croix retirée', changed:true });
   return parts;
 }
 
@@ -2039,10 +2079,12 @@ function renderTotal(){
     basins[id].state.flat().forEach(cage => {
       if(!cage || cage.blocked || cage.spacer) return;
       pb.count++; totalCages++;
-      if(!cage.date){ undated++; return; }
-      const bucketName = dateAgeClass(cage.date) === 'recent' ? 'recent' : 'aged';
+      if(!cage.date && !(cage.refs || []).some(r => r.date)){ undated++; return; }
       (cage.refs || []).forEach(r => {
         if(!r.name) return;
+        const effDate = r.date || cage.date;
+        if(!effDate) return;
+        const bucketName = dateAgeClass(effDate) === 'recent' ? 'recent' : 'aged';
         const key = refGroupName(r.name) + '||' + r.unit;
         const qty = refTotal(r);
         const b = buckets[bucketName];
@@ -2131,10 +2173,11 @@ function renderSummary(){
 
   const addFrom = (arr) => {
     arr.forEach(cage => {
-      if(!cage || cage.blocked || !cage.date) return;
-      const bucket = dateAgeClass(cage.date) === 'recent' ? recent : aged;
-      cage.refs.forEach(r => {
-        if(!r.name) return;
+      if(!cage || cage.blocked || cage.spacer) return;
+      (cage.refs || []).forEach(r => {
+        const effDate = r.date || cage.date;
+        if(!r.name || !effDate) return;
+        const bucket = dateAgeClass(effDate) === 'recent' ? recent : aged;
         const key = refGroupName(r.name) + '||' + r.unit;
         bucket[key] = (bucket[key] || 0) + refTotal(r);
       });
@@ -2676,12 +2719,14 @@ const optGrande = document.getElementById('optGrande');
 optAnneau.addEventListener('change', () => { if(optAnneau.checked) optGrande.checked = false; });
 optGrande.addEventListener('change', () => { if(optGrande.checked) optAnneau.checked = false; });
 
-function makeRefRow(name='', unit='kg', qty='', bacs='', poidsBac=''){
+function makeRefRow(name='', unit='kg', qty='', bacs='', poidsBac='', ownDate='', refIndex=null){
   const rowId = 'r' + (refIdCounter++);
   const row = document.createElement('div');
   row.className = 'ref-row';
   row.dataset.rowId = rowId;
   row.dataset.unit = unit;
+  if(ownDate) row.dataset.refDate = ownDate;
+  if(refIndex !== null) row.dataset.refIndex = refIndex;
 
   const prefillPoids = poidsBac || (unit === 'kg' ? loadDefaultPoidsBac() : '');
 
@@ -2692,8 +2737,10 @@ function makeRefRow(name='', unit='kg', qty='', bacs='', poidsBac=''){
         <button type="button" data-unit="kg" class="${unit==='kg'?'active':''}">Kg</button>
         <button type="button" data-unit="p" class="${unit==='p'?'active':''}">p</button>
       </div>
+      ${refIndex !== null ? '<button type="button" class="xfer-ref" title="Transférer vers une autre cage">⇄</button>' : ''}
       <button type="button" class="rm-ref" title="Supprimer">×</button>
     </div>
+    ${ownDate ? `<div class="ref-own-date">📅 Date propre à cette référence : ${fmtDate(ownDate)}</div>` : ''}
     <div class="ref-row-bottom">
       <div class="kg-fields" style="display:${unit==='kg'?'flex':'none'}">
         <input type="text" placeholder="Nbre de bacs" class="ref-bacs-input" value="${escapeHtml(bacs)}" inputmode="numeric">
@@ -2751,6 +2798,8 @@ function makeRefRow(name='', unit='kg', qty='', bacs='', poidsBac=''){
     });
   });
   row.querySelector('.rm-ref').addEventListener('click', () => row.remove());
+  const xb = row.querySelector('.xfer-ref');
+  if(xb) xb.addEventListener('click', () => openTransfer(parseInt(row.dataset.refIndex, 10)));
   return row;
 }
 
@@ -2802,12 +2851,13 @@ function openPanel(target){
   showCommentBox(!!(cage && cage.comment));
   optAnneau.checked = cage && cage.shape === 'anneau';
   optGrande.checked = cage && cage.shape === 'grande';
+  document.getElementById('optCrossed').checked = !!(cage && cage.crossed);
 
   if(cage){
     panelTitle.textContent = `Cage ${cage.id}`;
     cageIdInput.value = cage.id;
     cageDateInput.value = cage.date || '';
-    cage.refs.forEach(r => refRows.appendChild(makeRefRow(r.name, r.unit, r.qty || '', r.bacs || '', r.poidsBac || '')));
+    cage.refs.forEach((r, i) => refRows.appendChild(makeRefRow(r.name, r.unit, r.qty || '', r.bacs || '', r.poidsBac || '', (r.date && r.date !== cage.date) ? r.date : '', target.type === 'grid' ? i : null)));
     deleteRow.style.display = 'flex';
     document.getElementById('deleteBtn').textContent = target.type === 'grid' ? 'Vider cet emplacement' : 'Supprimer cette cage';
   } else {
@@ -2844,13 +2894,14 @@ document.getElementById('saveBtn').addEventListener('click', () => {
     if(unit === 'kg'){
       const bacs = row.querySelector('.ref-bacs-input').value.trim();
       const poidsBac = row.querySelector('.ref-poids-input').value.trim();
-      if(name || bacs || poidsBac) refs.push({ name, unit, bacs, poidsBac });
+      if(name || bacs || poidsBac){ const o = { name, unit, bacs, poidsBac }; if(row.dataset.refDate && row.dataset.refDate !== cageDateInput.value) o.date = row.dataset.refDate; refs.push(o); }
     } else {
       const qty = row.querySelector('.ref-qty-input').value.trim();
-      if(name || qty) refs.push({ name, unit, qty });
+      if(name || qty){ const o = { name, unit, qty }; if(row.dataset.refDate && row.dataset.refDate !== cageDateInput.value) o.date = row.dataset.refDate; refs.push(o); }
     }
   });
   const cageData = { id, refs, date: cageDateInput.value };
+  if(document.getElementById('optCrossed').checked) cageData.crossed = true;
   cageData.shape = optAnneau.checked ? 'anneau' : (optGrande.checked ? 'grande' : 'normal');
   const commentText = document.getElementById('commentBox').style.display !== 'none'
     ? document.getElementById('cageComment').value.trim() : '';
@@ -2859,7 +2910,6 @@ document.getElementById('saveBtn').addEventListener('click', () => {
   if(editingTarget.type === 'grid'){
     const oldCage = basins[editingTarget.basinId].state[editingTarget.row][editingTarget.col];
     const wasOccupied = !!(oldCage && !oldCage.blocked);
-    if(wasOccupied && oldCage.crossed) cageData.crossed = true;
     basins[editingTarget.basinId].state[editingTarget.row][editingTarget.col] = cageData;
     saveGridState(editingTarget.basinId);
     renderGrid(editingTarget.basinId);
@@ -2876,7 +2926,6 @@ document.getElementById('saveBtn').addEventListener('click', () => {
       cageData.x = existing.x;
       cageData.y = existing.y;
       cageData.page = existing.page || 0;
-      if(existing.crossed) cageData.crossed = true;
       stateRect[editingTarget.index] = cageData;
       logHistory(BASIN_LABELS.rect, id, 'edited', cageDetailParts(cageData, existing));
     }
@@ -3184,6 +3233,115 @@ document.getElementById('datesBody').addEventListener('click', (e) => {
   goToCage({ kind:'grid', basinId:x.basinId, row:x.row, col:x.col, cage:x.cage });
 });
 document.addEventListener('keydown', (e) => { if(e.key === 'Escape' && document.getElementById('datesOverlay').classList.contains('open')) closeDates(); });
+
+/* ---------- Transfert d'une référence (ou d'une partie) d'une cage à une autre ---------- */
+let xfer = null; // { basinId,row,col,refIndex, dest }
+const xferNum = (v) => parseFloat(String(v).replace(',', '.')) || 0;
+const xferFmt = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+function xferAvail(r){ return r.unit === 'kg' ? xferNum(r.bacs) : xferNum(r.qty); }
+function openTransfer(refIndex){
+  if(!editingTarget || editingTarget.type !== 'grid') return;
+  const { basinId, row, col } = editingTarget;
+  const cage = basins[basinId].state[row][col];
+  const r = cage && cage.refs && cage.refs[refIndex];
+  if(!r) return;
+  xfer = { basinId, row, col, refIndex, dest:null };
+  const d = r.date || cage.date;
+  document.getElementById('xferTitle').textContent = `Transférer ${r.name || 'la référence'}`;
+  document.getElementById('xferInfo').textContent = `Depuis la cage ${cage.id} (${BASIN_LABELS[basinId]}) · date ${d ? fmtDateFull(d).replace(/<[^>]+>/g,'') : '—'} · ${fmtQty(refTotal(r), r.unit)}${r.unit === 'kg' ? ' (' + xferFmt(xferAvail(r)) + ' bacs)' : ''}`;
+  document.getElementById('xferQtyLabel').textContent = r.unit === 'kg' ? 'Nombre de bacs à transférer' : 'Nombre de pièces à transférer';
+  document.getElementById('xferQty').value = xferFmt(xferAvail(r));
+  document.getElementById('xferSearch').value = '';
+  document.getElementById('xferList').style.display = 'none';
+  document.getElementById('xferList').innerHTML = '';
+  document.getElementById('xferSum').style.display = 'none';
+  document.getElementById('xferOk').disabled = true;
+  document.getElementById('transferOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('xferSearch').focus(), 50);
+}
+function closeTransfer(){ document.getElementById('transferOverlay').classList.remove('open'); xfer = null; }
+function xferSource(){
+  if(!xfer) return null;
+  const cage = basins[xfer.basinId].state[xfer.row][xfer.col];
+  return cage ? { cage, ref: cage.refs[xfer.refIndex] } : null;
+}
+function xferRefresh(){
+  const src = xferSource(); if(!src || !src.ref) return;
+  const q = xferNum(document.getElementById('xferQty').value);
+  const avail = xferAvail(src.ref);
+  const sum = document.getElementById('xferSum');
+  const ok = !!xfer.dest && q > 0 && q <= avail + 1e-9;
+  document.getElementById('xferOk').disabled = !ok;
+  if(xfer.dest){
+    const d = src.ref.date || src.cage.date;
+    const dc = xfer.dest.cage;
+    sum.style.display = 'block';
+    sum.textContent = (q > avail + 1e-9 ? `⚠ Maximum : ${xferFmt(avail)}. ` : '')
+      + `${src.ref.name} · ${xferFmt(q)}${src.ref.unit === 'kg' ? ' bac(s)' : ' p'} (date ${d ? fmtDate(d) : '—'}) : cage ${src.cage.id} → cage ${dc.id} (${BASIN_LABELS[xfer.dest.basinId]}, date ${dc.date ? fmtDate(dc.date) : '—'}). La référence garde sa date ${d ? fmtDate(d) : ''}.`;
+  } else sum.style.display = 'none';
+}
+function xferRenderList(){
+  const q = document.getElementById('xferSearch').value.trim();
+  const list = document.getElementById('xferList');
+  if(!q){ list.style.display = 'none'; return; }
+  const found = findCages(q).filter(x => x.kind === 'grid' && !(x.basinId === xfer.basinId && x.row === xfer.row && x.col === xfer.col));
+  window.__xferFound = found;
+  list.style.display = 'block';
+  list.innerHTML = found.length ? found.map((x, i) => `<button type="button" data-i="${i}"><span class="xb">${escapeHtml(BASIN_LABELS[x.basinId])}</span><span class="xi">${escapeHtml(x.cage.id)}</span><span class="xd">${x.cage.date ? fmtDate(x.cage.date) : '—'}</span><span class="xr">${(x.cage.refs || []).filter(r => r.name).slice(0,3).map(r => escapeHtml(r.name)).join(' · ')}</span></button>`).join('')
+    : '<div class="sr-empty">Aucune cage trouvée</div>';
+}
+document.getElementById('xferSearch').addEventListener('input', () => { xfer.dest = null; xferRenderList(); xferRefresh(); });
+document.getElementById('xferQty').addEventListener('input', xferRefresh);
+document.getElementById('xferList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-i]'); if(!b) return;
+  const x = window.__xferFound[parseInt(b.dataset.i, 10)];
+  xfer.dest = { basinId:x.basinId, row:x.row, col:x.col, cage:x.cage };
+  document.querySelectorAll('#xferList button').forEach(el => el.classList.toggle('sel', el === b));
+  xferRefresh();
+});
+function applyTransfer(){
+  const src = xferSource(); if(!src || !src.ref || !xfer.dest) return;
+  const dcage = basins[xfer.dest.basinId].state[xfer.dest.row][xfer.dest.col];
+  if(!dcage || dcage.blocked) return;
+  const r = src.ref;
+  const q = xferNum(document.getElementById('xferQty').value);
+  const avail = xferAvail(r);
+  if(!(q > 0) || q > avail + 1e-9) return;
+  const effDate = r.date || src.cage.date || '';
+  const unitKey = r.unit === 'kg' ? 'bacs' : 'qty';
+  const before = [JSON.parse(JSON.stringify(src.cage)), JSON.parse(JSON.stringify(dcage))];
+  // destination : fusion avec une ligne identique (même nom, unité, date et poids/bac), sinon nouvelle ligne
+  const sameRef = (x) => String(x.name).trim().toLowerCase() === String(r.name).trim().toLowerCase()
+    && x.unit === r.unit && (x.date || dcage.date || '') === effDate
+    && (r.unit !== 'kg' || xferNum(x.poidsBac) === xferNum(r.poidsBac));
+  const target = (dcage.refs || []).find(sameRef);
+  if(target){
+    target[unitKey] = xferFmt(xferNum(target[unitKey]) + q);
+  } else {
+    const nr = { name:r.name, unit:r.unit };
+    nr[unitKey] = xferFmt(q);
+    if(r.unit === 'kg') nr.poidsBac = r.poidsBac;
+    if(effDate && effDate !== dcage.date) nr.date = effDate;
+    dcage.refs = dcage.refs || [];
+    dcage.refs.push(nr);
+  }
+  // source : on retire la ligne si tout est parti, sinon on diminue
+  if(q >= avail - 1e-9) src.cage.refs.splice(xfer.refIndex, 1);
+  else r[unitKey] = xferFmt(avail - q);
+  saveGridState(xfer.basinId);
+  if(xfer.dest.basinId !== xfer.basinId) saveGridState(xfer.dest.basinId);
+  renderGrid(xfer.basinId);
+  if(xfer.dest.basinId !== xfer.basinId) renderGrid(xfer.dest.basinId);
+  const note = (t) => ({ text:t, changed:true });
+  const what = `${r.name} ${xferFmt(q)}${r.unit === 'kg' ? ' bac(s)' : ' p'}`;
+  logHistory(BASIN_LABELS[xfer.basinId], src.cage.id, 'moved', [note(`${what} → cage ${dcage.id} (${BASIN_LABELS[xfer.dest.basinId]})`), ...cageDetailParts(src.cage, before[0])]);
+  logHistory(BASIN_LABELS[xfer.dest.basinId], dcage.id, 'moved', [note(`${what} ← cage ${src.cage.id} (${BASIN_LABELS[xfer.basinId]})`), ...cageDetailParts(dcage, before[1])]);
+  closeTransfer();
+  closePanel();
+}
+document.getElementById('xferOk').addEventListener('click', applyTransfer);
+document.getElementById('xferCancel').addEventListener('click', closeTransfer);
+document.getElementById('transferOverlay').addEventListener('click', (e) => { if(e.target.id === 'transferOverlay') closeTransfer(); });
 
 function renderAllViews(){
   BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));

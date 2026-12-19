@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bassins-kys-v31';
+const CACHE_NAME = 'bassins-kys-v33';
 const ASSETS = [
   './',
   './index.html',
