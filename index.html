@@ -1707,7 +1707,7 @@ function cageCardHTML(cage, showCommentText){
           display = escapeHtml(r.qty || '0') + ' p';
         }
         const own = (r.date && r.date !== cage.date) ? ` <small class="ref-date ${dateAgeClass(r.date)}">${fmtDate(r.date)}</small>` : '';
-        return `<div class="ref-line"><span class="ref-name">${escapeHtml(r.name)}${own}</span><span>${display}</span></div>`;
+        return `<div class="ref-line"><span class="ref-name">${escapeHtml(r.name)}</span><span>${display}${own}</span></div>`;
       }).join('')}
     </div>
     ${cage.comment && showCommentText ? `<div class="cage-comment">${escapeHtml(cage.comment)}</div>` : ''}
