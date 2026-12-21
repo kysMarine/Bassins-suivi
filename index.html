@@ -576,9 +576,13 @@
     touch-action: manipulation;
   }
   .del-cross:hover{ opacity:1; background: rgba(210,105,74,0.15); }
-  /* Bassin Plage : le badge du numéro est un peu plus haut (padding 8px) */
-  .rect-cage .drag-handle{ top:2px; }
-  .rect-cage .del-cross{ top:6px; }
+  /* Ligne du haut : numéro | croix centrée entre numéro et poignée | poignée */
+  .cage-top{ display:flex; align-items:center; height:23px; margin-bottom:6px; gap:2px; }
+  .cage-top .cage-id, .cage-top .cage-head{ margin-bottom:0; }
+  .del-slot{ flex:1 1 0; min-width:0; display:flex; justify-content:center; }
+  .cage-top .del-cross{ position:relative; top:auto; right:auto; flex:none; }
+  .cage-top .drag-handle{ position:relative; top:auto; right:auto; flex:none; margin:-5.5px -8px -5.5px 0; }
+  .cell.shape-anneau .cage-top, .rect-cage.shape-anneau .cage-top, .cell.shape-anneau .del-slot, .rect-cage.shape-anneau .del-slot{ display:contents; }
 
   /* ---------- Ghost element while dragging ---------- */
   #ghost{
@@ -888,11 +892,13 @@
   /* Corners of a circle are clipped by overflow:hidden — move controls to the safe top-center zone instead */
   .rect-cage.shape-anneau .drag-handle,
   .cell.shape-anneau .drag-handle{
+    position:absolute; margin:0;
     top:6px; right:auto; left:50%;
     transform: translateX(2px);
   }
   .rect-cage.shape-anneau .del-cross,
   .cell.shape-anneau .del-cross{
+    position:absolute;
     top:6px; left:auto; right:50%;
     transform: translateX(-2px);
   }
@@ -1697,9 +1703,11 @@ function cageCardHTML(cage, showCommentText){
     ? `<div class="cage-head"><button type="button" class="comment-dot" title="Lire le commentaire" aria-label="Commentaire à lire"></button><div class="cage-id">${escapeHtml(cage.id)}</div></div>`
     : `<div class="cage-id">${escapeHtml(cage.id)}</div>`;
   return `
-    <button type="button" class="del-cross" title="Supprimer">×</button>
-    <div class="drag-handle"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    ${idHtml}
+    <div class="cage-top">
+      ${idHtml}
+      <span class="del-slot"><button type="button" class="del-cross" title="Supprimer">×</button></span>
+      <div class="drag-handle"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
     <div class="refs">
       ${cage.refs.map(r => {
         let display;
