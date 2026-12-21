@@ -1444,7 +1444,7 @@
     <p class="dates-count" id="datesCount"></p>
     <div class="dates-scroll"><table class="dates-table"><thead><tr>
       <th title="Cocher pour barrer la cage d'une grande croix rouge dans le bassin">Bloquer</th>
-      <th class="sortable" id="datesSortTh">Date ▲</th><th>Cage</th><th>Bassin</th><th>Références</th>
+      <th class="sortable" id="datesSortTh">Date ▲</th><th>Cage</th><th>Bassin</th><th class="sortable" id="datesSortRef">Références</th>
     </tr></thead><tbody id="datesBody"></tbody></table></div>
     <div class="panel-actions"><button class="btn btn-cancel" id="datesCloseBtn" type="button">Fermer</button></div>
   </div>
@@ -3173,7 +3173,7 @@ const DATES_SCOPES = {
   loc:   { label:'Loc',               ids:['loc'] },
   creff: { label:'Le Creff',          ids:['creff'] }
 };
-let datesScope = 'all', datesAsc = true;
+let datesScope = 'all', datesAsc = true, datesSortKey = 'date'; // 'date' | 'ref'
 function fmtDateFull(iso){ if(!iso) return '—'; const [y,m,d] = iso.split('-'); return `${d}/${m}/<span class="y20">${y.slice(0,2)}</span>${y.slice(2)}`; }
 function renderDatesTable(){
   const scopeEl = document.getElementById('datesScope');
@@ -3185,15 +3185,29 @@ function renderDatesTable(){
       rows.push({ basinId:bid, bi, row:r, col:c, cage });
     }));
   });
-  rows.sort((a, b) => {
+  const firstRef = (cage) => { const r = (cage.refs || []).find(x => x.name && x.name.trim()); return r ? refGroupName(r.name).toLowerCase() : ''; };
+  const byDate = (a, b) => {
     const da = a.cage.date || '', db_ = b.cage.date || '';
     if(!da && db_) return 1;
     if(da && !db_) return -1;
     if(da !== db_) return datesAsc ? (da < db_ ? -1 : 1) : (da < db_ ? 1 : -1);
     return a.bi - b.bi || String(a.cage.id).localeCompare(String(b.cage.id), 'fr', { numeric:true });
-  });
+  };
+  if(datesSortKey === 'ref'){
+    rows.sort((a, b) => {
+      const ra = firstRef(a.cage), rb = firstRef(b.cage);
+      if(!ra && rb) return 1;           // cages sans référence à la fin
+      if(ra && !rb) return -1;
+      const c = ra.localeCompare(rb, 'fr', { numeric:true });
+      if(c) return datesAsc ? c : -c;
+      const da = a.cage.date || '9999', db_ = b.cage.date || '9999';  // à référence égale : plus ancienne d'abord
+      return da < db_ ? -1 : da > db_ ? 1 : a.bi - b.bi;
+    });
+  } else rows.sort(byDate);
   window.__datesRows = rows;
-  document.getElementById('datesSortTh').textContent = datesAsc ? 'Date ▲' : 'Date ▼';
+  const arrow = datesAsc ? ' ▲' : ' ▼';
+  document.getElementById('datesSortTh').textContent = 'Date' + (datesSortKey === 'date' ? arrow : '');
+  document.getElementById('datesSortRef').textContent = 'Références' + (datesSortKey === 'ref' ? arrow : '');
   const nCross = rows.filter(x => x.cage.crossed).length;
   document.getElementById('datesCount').textContent = `${rows.length} cage${rows.length > 1 ? 's' : ''}` + (nCross ? ` · ${nCross} bloquée${nCross > 1 ? 's' : ''}` : '') + ' · toucher une ligne pour aller à la cage';
   document.getElementById('datesBody').innerHTML = rows.length ? rows.map((x, i) => {
@@ -3223,7 +3237,8 @@ document.getElementById('datesScope').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-scope]'); if(!b) return;
   datesScope = b.dataset.scope; renderDatesTable();
 });
-document.getElementById('datesSortTh').addEventListener('click', () => { datesAsc = !datesAsc; renderDatesTable(); });
+document.getElementById('datesSortTh').addEventListener('click', () => { if(datesSortKey === 'date') datesAsc = !datesAsc; else { datesSortKey = 'date'; datesAsc = true; } renderDatesTable(); });
+document.getElementById('datesSortRef').addEventListener('click', () => { if(datesSortKey === 'ref') datesAsc = !datesAsc; else { datesSortKey = 'ref'; datesAsc = true; } renderDatesTable(); });
 document.getElementById('datesBody').addEventListener('click', (e) => {
   const chk = e.target.closest('.dt-check');
   if(chk){ toggleCrossed(window.__datesRows[parseInt(chk.dataset.i, 10)], chk.checked); renderDatesTable(); return; }
