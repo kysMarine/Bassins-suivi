@@ -1150,7 +1150,9 @@
     padding-bottom:6px;
     border-bottom:1px solid rgba(241,236,221,0.14);
   }
-  .history-entry{
+  #toast{ position:fixed; left:50%; bottom:28px; transform:translateX(-50%) translateY(20px); background:var(--deep); color:var(--foam); border:1px solid var(--tide); padding:11px 18px; border-radius:3px; font-size:13px; z-index:600; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:88vw; text-align:center; }
+  #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+  .history-entry{ cursor:pointer;
     display:flex;
     flex-wrap:wrap;
     align-items:baseline;
@@ -2068,10 +2070,10 @@ function renderHistory(){
             p.changed ? `<span class="history-changed">${escapeHtml(p.text)}</span>` : escapeHtml(p.text)
           ).join(' · ')}</span>`
         : '';
-      return `<div class="history-entry">
+      return `<div class="history-entry" data-basin="${escapeHtml(entry.basin)}" data-cage-id="${escapeHtml(entry.cageId)}" title="Aller à la cage">
         <span class="history-time">${time}</span>
         <span class="history-basin">${escapeHtml(entry.basin)}</span>
-        <span class="history-cage" data-cage-id="${escapeHtml(entry.cageId)}" title="Filtrer sur cette cage">${escapeHtml(entry.cageId)}</span>
+        <span class="history-cage">${escapeHtml(entry.cageId)}</span>
         <span class="history-action ${entry.action}">${actionLabel}</span>
         ${detailHtml}
       </div>`;
@@ -2736,10 +2738,8 @@ if(historyFilterClearBtn){
 const historyWrapEl = document.getElementById('historyWrap');
 if(historyWrapEl){
   historyWrapEl.addEventListener('click', (e) => {
-    const cageSpan = e.target.closest('.history-cage');
-    if(cageSpan && cageSpan.dataset.cageId){
-      setHistoryCageFilter(cageSpan.dataset.cageId);
-    }
+    const row = e.target.closest('.history-entry');
+    if(row && row.dataset.cageId) goToHistoryCage(row.dataset.basin, row.dataset.cageId);
   });
 }
 
@@ -3106,6 +3106,33 @@ function flashFound(el){
   el.classList.add('found');
   el.scrollIntoView({ block:'center', inline:'center', behavior:'smooth' });
   setTimeout(() => el.classList.remove('found'), 5500);
+}
+function showToast(msg){
+  let t = document.getElementById('toast');
+  if(!t){ t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+// Depuis l'historique : retrouve la cage (même numéro) dans le bassin de la ligne, sinon ailleurs
+function goToHistoryCage(basinLabel, cageId){
+  const same = (c) => c && !c.blocked && !c.spacer && String(c.id) === String(cageId);
+  const entry = Object.entries(BASIN_LABELS).find(([, label]) => label === basinLabel);
+  const key = entry ? entry[0] : null;
+  const locate = (bid) => {
+    if(bid === 'rect'){ const i = stateRect.findIndex(same); return i >= 0 ? { kind:'rect', index:i, cage:stateRect[i] } : null; }
+    if(!basins[bid]) return null;
+    const st = basins[bid].state;
+    for(let r = 0; r < st.length; r++) for(let c = 0; c < st[r].length; c++) if(same(st[r][c])) return { kind:'grid', basinId:bid, row:r, col:c, cage:st[r][c] };
+    return null;
+  };
+  let res = key ? locate(key) : null;
+  let moved = false;
+  if(!res){
+    for(const bid of [...SEARCH_BASIN_IDS, 'rect']){ res = locate(bid); if(res){ moved = true; break; } }
+  }
+  if(!res){ showToast(`Cage ${cageId} introuvable : supprimée ou déplacée`); return; }
+  if(moved) showToast(`Cage ${cageId} n'est plus dans ${basinLabel} : voici où elle est`);
+  goToCage(res);
 }
 function goToCage(res){
   closeCageSearchResults();
