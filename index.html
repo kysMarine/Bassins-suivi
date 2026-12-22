@@ -615,6 +615,11 @@
   .cross-mark{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:6; }
   .cross-mark line{ stroke:#C2493D; stroke-opacity:.8; stroke-width:3; stroke-linecap:round; vector-effect:non-scaling-stroke; }
   .panel.wide{ max-width: 860px; }
+  .confirm-panel{ max-width: 380px; }
+  .confirm-panel .hint{ font-size:14px; line-height:1.5; color:var(--foam); margin:6px 0 16px; }
+  .confirm-panel .btn{ min-width:110px; padding:12px 16px; }
+  #confirmOverlay{ z-index: 500; }
+  .btn-danger{ background: var(--coral); color:#fff; border:1px solid var(--coral); }
   .dates-scope{ display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 14px; }
   .dates-scroll{ overflow-x:auto; }
   .dates-table{ width:100%; border-collapse:collapse; min-width:560px; font-size:13px; }
@@ -1446,6 +1451,17 @@
   </div>
 </div>
 
+<div class="overlay" id="confirmOverlay">
+  <div class="panel confirm-panel">
+    <h2 id="confirmTitle">Supprimer cette cage ?</h2>
+    <p class="hint" id="confirmText"></p>
+    <div class="panel-actions">
+      <button class="btn btn-cancel" id="confirmNo" type="button">Non</button>
+      <button class="btn btn-danger" id="confirmYes" type="button">Oui, supprimer</button>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="datesOverlay">
   <div class="panel wide">
     <h2>Cages triées par date</h2>
@@ -2272,10 +2288,14 @@ function attachGridPointerHandlers(basinId){
       const cell = e.currentTarget.closest('.cell');
       const r = parseInt(cell.dataset.row, 10), c = parseInt(cell.dataset.col, 10);
       const cage = state[r][c];
-      state[r][c] = null;
-      saveGridState(basinId);
-      renderGrid(basinId);
-      if(cage && !cage.blocked) logHistory(BASIN_LABELS[basinId], cage.id, 'deleted', cageDetailParts(cage, null));
+      const doDelete = () => {
+        state[r][c] = null;
+        saveGridState(basinId);
+        renderGrid(basinId);
+        if(cage && !cage.blocked) logHistory(BASIN_LABELS[basinId], cage.id, 'deleted', cageDetailParts(cage, null));
+      };
+      if(cage && !cage.blocked) askConfirm(`Supprimer la cage ${cage.id} ?`, `${BASIN_LABELS[basinId]} · ${cageSummaryText(cage)}`, doDelete);
+      else doDelete();
     });
   });
   gridEl.querySelectorAll('.block-btn').forEach(btn => {
@@ -2474,10 +2494,15 @@ function attachRectPointerHandlers(){
       e.stopPropagation();
       const index = parseInt(card.dataset.index, 10);
       const cage = stateRect[index];
-      stateRect.splice(index, 1);
-      saveStateRect();
-      renderRect();
-      if(cage) logHistory(BASIN_LABELS.rect, cage.id, 'deleted', cageDetailParts(cage, null));
+      const doDelete = () => {
+        const i = stateRect.indexOf(cage);
+        if(i < 0) return;
+        stateRect.splice(i, 1);
+        saveStateRect();
+        renderRect();
+        logHistory(BASIN_LABELS.rect, cage.id, 'deleted', cageDetailParts(cage, null));
+      };
+      if(cage) askConfirm(`Supprimer la cage ${cage.id} ?`, `${BASIN_LABELS.rect} · ${cageSummaryText(cage)}`, doDelete);
     });
   });
 }
@@ -3368,6 +3393,24 @@ function applyTransfer(){
 document.getElementById('xferOk').addEventListener('click', applyTransfer);
 document.getElementById('xferCancel').addEventListener('click', closeTransfer);
 document.getElementById('transferOverlay').addEventListener('click', (e) => { if(e.target.id === 'transferOverlay') closeTransfer(); });
+
+/* ---------- Confirmation Oui / Non avant suppression d'une cage ---------- */
+let confirmYesCb = null;
+function cageSummaryText(cage){
+  const refs = (cage.refs || []).filter(r => r.name).map(r => `${r.name} ${fmtQty(refTotal(r), r.unit)}`).join(' · ');
+  return (refs || 'Cage vide') + (cage.date ? ` · ${fmtDate(cage.date)}` : '');
+}
+function askConfirm(title, text, onYes){
+  confirmYesCb = onYes;
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmText').textContent = text || '';
+  document.getElementById('confirmOverlay').classList.add('open');
+}
+function closeConfirm(){ document.getElementById('confirmOverlay').classList.remove('open'); confirmYesCb = null; }
+document.getElementById('confirmYes').addEventListener('click', () => { const cb = confirmYesCb; closeConfirm(); if(cb) cb(); });
+document.getElementById('confirmNo').addEventListener('click', closeConfirm);
+document.getElementById('confirmOverlay').addEventListener('click', (e) => { if(e.target.id === 'confirmOverlay') closeConfirm(); });
+document.addEventListener('keydown', (e) => { if(e.key === 'Escape' && document.getElementById('confirmOverlay').classList.contains('open')) closeConfirm(); });
 
 function renderAllViews(){
   BASIN_CONFIGS.forEach(cfg => renderGrid(cfg.id));
