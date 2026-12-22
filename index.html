@@ -1344,8 +1344,13 @@
 
 <div class="tab-panel" id="tabHistory">
   <div class="subtabs">
-    <button class="subtab-btn active" id="histSubBtnFroid" type="button">Bassin Froid</button>
-    <button class="subtab-btn" id="histSubBtnPlage" type="button">Bassin Plage</button>
+    <button class="subtab-btn hist-sub active" data-view="froid" type="button">Tout le Froid</button>
+    <button class="subtab-btn hist-sub" data-view="creff" type="button">Le Creff</button>
+    <button class="subtab-btn hist-sub" data-view="loc" type="button">Loc</button>
+    <button class="subtab-btn hist-sub" data-view="carnac" type="button">Carnac (1 à 4)</button>
+    <button class="subtab-btn hist-sub" data-view="pre" type="button">Préparation</button>
+    <button class="subtab-btn hist-sub" data-view="riantec" type="button">Prepa Riantec</button>
+    <button class="subtab-btn hist-sub" data-view="plage" type="button">Bassin Plage</button>
   </div>
   <div class="history-filter-bar">
     <input type="text" id="historyCageInput" placeholder="N° de cage…" autocomplete="off">
@@ -1989,7 +1994,16 @@ db.collection('kysHistory').orderBy('ts', 'desc').limit(500).onSnapshot((snap) =
   if(wrap) wrap.innerHTML = `<div class="summary-empty">Erreur d'accès à l'historique (${escapeHtml(err.message)}) — vérifie les règles Firestore.</div>`;
 });
 
-let historyFilter = 'froid'; // 'froid' | 'plage'
+let historyFilter = 'froid'; // 'froid' | 'creff' | 'loc' | 'carnac' | 'pre' | 'riantec' | 'plage'
+const HISTORY_VIEWS = {
+  froid:   () => [BASIN_LABELS.creff, BASIN_LABELS.loc, BASIN_LABELS.pre, BASIN_LABELS.riantec, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1],
+  creff:   () => [BASIN_LABELS.creff],
+  loc:     () => [BASIN_LABELS.loc],
+  carnac:  () => [BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1],
+  pre:     () => [BASIN_LABELS.pre],
+  riantec: () => [BASIN_LABELS.riantec],
+  plage:   () => [BASIN_LABELS.rect]
+};
 let historyCageFilter = ''; // '' = pas de filtre, sinon numéro/lettre de cage (comparaison insensible à la casse)
 
 function setHistoryCageFilter(value){
@@ -2010,12 +2024,13 @@ function renderHistory(){
   const clearBtn = document.getElementById('historyFilterClear');
   const filterLabel = document.getElementById('historyFilterLabel');
   if(clearBtn) clearBtn.classList.toggle('visible', !!historyCageFilter);
-  if(filterLabel) filterLabel.textContent = historyCageFilter ? `Filtré sur la cage « ${historyCageFilter} »` : '';
+  if(filterLabel) filterLabel.textContent = historyCageFilter ? `Cage « ${historyCageFilter} » — tous les bassins` : '';
 
-  const froidBasins = [BASIN_LABELS.creff, BASIN_LABELS.loc, BASIN_LABELS.pre, BASIN_LABELS.riantec, BASIN_LABELS.b4, BASIN_LABELS.b3, BASIN_LABELS.b2, BASIN_LABELS.b1];
-  let filtered = historyEntries.filter((entry) =>
-    historyFilter === 'froid' ? froidBasins.includes(entry.basin) : entry.basin === BASIN_LABELS.rect
-  );
+  // Avec un N° de cage saisi, la recherche couvre TOUS les bassins (froids + Plage), quelle que soit la vue
+  const viewBasins = historyCageFilter
+    ? [...HISTORY_VIEWS.froid(), BASIN_LABELS.rect]
+    : (HISTORY_VIEWS[historyFilter] || HISTORY_VIEWS.froid)();
+  let filtered = historyEntries.filter((entry) => viewBasins.includes(entry.basin));
 
   if(historyCageFilter){
     const needle = historyCageFilter.toLowerCase();
@@ -2024,8 +2039,8 @@ function renderHistory(){
 
   if(filtered.length === 0){
     wrap.innerHTML = historyCageFilter
-      ? `<div class="summary-empty">Aucune activité pour la cage « ${escapeHtml(historyCageFilter)} »</div>`
-      : `<div class="summary-empty">Aucune activité enregistrée pour l'instant</div>`;
+      ? `<div class="summary-empty">Aucune activité pour la cage « ${escapeHtml(historyCageFilter)} » dans aucun bassin</div>`
+      : `<div class="summary-empty">Aucune activité enregistrée pour cette sélection</div>`;
     return;
   }
 
@@ -2698,17 +2713,12 @@ GRID_TAB_IDS.forEach(id => {
   document.getElementById('subtabBtn' + id.toUpperCase()).addEventListener('click', () => switchSubTab(id));
 });
 
-document.getElementById('histSubBtnFroid').addEventListener('click', () => {
-  historyFilter = 'froid';
-  document.getElementById('histSubBtnFroid').classList.add('active');
-  document.getElementById('histSubBtnPlage').classList.remove('active');
-  renderHistory();
-});
-document.getElementById('histSubBtnPlage').addEventListener('click', () => {
-  historyFilter = 'plage';
-  document.getElementById('histSubBtnPlage').classList.add('active');
-  document.getElementById('histSubBtnFroid').classList.remove('active');
-  renderHistory();
+document.querySelectorAll('.hist-sub').forEach(btn => {
+  btn.addEventListener('click', () => {
+    historyFilter = btn.dataset.view;
+    document.querySelectorAll('.hist-sub').forEach(b => b.classList.toggle('active', b === btn));
+    renderHistory();
+  });
 });
 
 const historyCageInput = document.getElementById('historyCageInput');
